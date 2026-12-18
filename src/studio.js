@@ -593,13 +593,19 @@ async function checkLayout(assert,screen){
  console.log('Checked color, text bounds, seek and control geometry')
 }
 
+function handoffPixels(screen){
+ const g=screen.getContext('2d')
+ return [[64,144,696,900],[1576,48,264,80],[800,920,1040,80]].map(r=>g.getImageData(...r).data)
+}
 function checkHandoff(assert,screen,prior,endFrame){
- const pixels=()=>screen.getContext('2d').getImageData(64,144,696,900).data
+ const pixels=()=>handoffPixels(screen)
  active.draw(screen,0,true,prior)
  const start=pixels()
  let worst=0
- for(let i=0;i<start.length;i++)worst=Math.max(worst,Math.abs(start[i]-endFrame[i]))
- assert(worst<=2,'封面或黑胶在切歌时跳变 '+worst)
+ for(const [n,region] of start.entries()){
+  for(let i=0;i<region.length;i++)worst=Math.max(worst,Math.abs(region[i]-endFrame[n][i]))
+  assert(worst<=2,['封面或黑胶','曲目序号','进度条和时间码'][n]+'在切歌时跳变 '+worst)
+ }
  const mid=active.endpoint(prior,sleeveTime/2)
  const target=active.endpoint(prior)
  assert(mid.pose.side===(target.pose.side+prior.pose.side)/2&&mid.pose.y===(target.pose.y+prior.pose.y)/2,'封面位置不连续')
@@ -609,7 +615,11 @@ function checkHandoff(assert,screen,prior,endFrame){
  const sample=pixels()
  active.draw(screen,1,true,prior)
  active.draw(screen,.3,true,prior)
- assert(pixels().every((v,i)=>v===sample[i]),'重复定位转场画面不一致')
+ assert(pixels().every((region,n)=>region.every((v,i)=>v===sample[n][i])),'重复定位转场画面不一致')
+ const interrupted=active.endpoint(prior,.3)
+ active.draw(screen,0,true,interrupted)
+ const resumed=pixels()
+ for(const n of [1,2])assert(resumed[n].every((v,i)=>Math.abs(v-sample[n][i])<=3),'连续切歌丢失控件状态 '+n)
  console.log('Checked handoff',prior.pose.side,target.pose.side,target.elapsed,worst)
 }
 
@@ -627,7 +637,7 @@ async function checkStudio(){
   await select(s.id)
   if(prior)checkHandoff(assert,screen,prior,endFrame)
   active.draw(screen,s.duration,true,prior)
-  endFrame=screen.getContext('2d').getImageData(64,144,696,900).data
+  endFrame=handoffPixels(screen)
   prior=active.endpoint(prior)
   active.draw(screen,[3.5,4,8,5][i],true)
   await png('track'+i,screen)

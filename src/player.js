@@ -241,7 +241,7 @@ function coverLayer(art,{side,y},old=null,blend=1,layer=canvas(1920,1080)){
  g.strokeStyle=edge;g.lineWidth=2.4;g.stroke();g.restore()
  return layer
 }
-function frameLayer(s,layout,palette,idx,total){
+function frameLayer(layout,total){
  const layer=canvas(1920,1080),g=layer.getContext('2d')
  ;[18,36,48,29,14].forEach((h,i)=>line(g,108+i*14,88-h/2,108+i*14,88+h/2,'#fffaf3',8))
  const {header,by}=layout
@@ -249,11 +249,83 @@ function frameLayer(s,layout,palette,idx,total){
  const totalWidth=digits(g,pad(total),1816,88,32,'#ffffffd9',500,true)
  const slash=1816-totalWidth-32
  text(g,'/',slash-5,88,28,'#ffffff80')
- const currentWidth=digits(g,pad(idx+1),slash-32,88,38,palette[3],600,true)
+ font(g,38,600)
+ const currentWidth=g.measureText('0').width*pad(total).length
  if(by)paintRun(g,by,slash-96-currentWidth-Math.max(...by.widths),88-by.height/2,'#ffffffbd')
  controlsLayer(g)
- digits(g,clock(s.duration),1816,960,32,'#ffffffd4',500,true)
- return layer
+ line(g,deck.left,960,deck.right,960,'#ffffff48',5)
+ return {layer,ordinalRight:slash-32}
+}
+
+// Roll only changed slots. Keep colons, leading zeros and unchanged digits fixed.
+function rollDigits(g,old,value,x,y,size,ink,weight,right,u,direction=1){
+ if(u===1||old===value)return digits(g,value,x,y,size,ink,weight,right)
+ if(u===0)return digits(g,old,x,y,size,ink,weight,right)
+ font(g,size,weight)
+ const slot=g.measureText('0').width,n=Math.max(old.length,value.length)
+ old=old.padStart(n);value=value.padStart(n)
+ const widths=Array.from(value,ch=>ch===':'?g.measureText(ch).width:slot)
+ const width=widths.reduce((a,b)=>a+b,0)
+ if(right)x-=width
+ g.save();g.textAlign='center'
+ g.beginPath();g.rect(x-3,y-size*.57,width+6,size*1.14);g.clip()
+ for(let i=0;i<n;i++){
+  const cx=x+widths[i]/2
+  if(old[i]===value[i])text(g,value[i],cx,y,size,ink,weight)
+  else{
+   g.globalAlpha=1-u
+   text(g,old[i],cx,y-size*direction*u,size,ink,weight)
+   g.globalAlpha=u
+   text(g,value[i],cx,y+size*direction*(1-u),size,ink,weight)
+   g.globalAlpha=1
+  }
+  x+=widths[i]
+ }
+ g.restore()
+}
+const transportTime=.56
+function progressFill(g,frame,reveal,erase=0){
+ const {fraction,accent}=frame
+ const head=deck.left+(deck.right-deck.left)*fraction
+ g.save()
+ const opacity=g.globalAlpha
+ if(fraction>0){
+  // Let the old fill dissolve towards its right edge, never rewind the head.
+  const progress=g.createLinearGradient(deck.left,0,head,0)
+  if(erase===0){
+   progress.addColorStop(0,accent);progress.addColorStop(.78,accent);progress.addColorStop(1,'#fffdf4')
+  }else for(const stop of [0,.2,.4,.6,.78,.9,1]){
+   const opacity=1-ease((erase-.34*stop)/.66)
+   const color=hex(mix(rgb(accent),[255,253,244],Math.max(0,(stop-.78)/.22)))
+   progress.addColorStop(stop,color+Math.round(opacity*255).toString(16).padStart(2,'0'))
+  }
+  g.globalAlpha=opacity*reveal
+  line(g,deck.left,960,head,960,progress,5)
+ }
+ const strength=reveal*(1-ease(erase/.48))
+ if(strength>0){
+  g.globalAlpha=opacity*strength
+  const scale=.54+.46*strength
+  circle(g,head,960,13*scale,accent+'40');circle(g,head,960,6*scale,'#fffdf4')
+ }
+ g.restore()
+}
+function drawTransport(g,now,prior,t,right){
+ const old=prior||now,u=prior?ease((t-.035)/.46):1
+ if(prior?.strips){
+  g.save();g.globalAlpha=1-u
+  for(const {image,x,y} of prior.strips)g.drawImage(image,x,y)
+  g.globalAlpha=u
+  drawTransport(g,now,null,t,right)
+  g.restore();return
+ }
+ const color=u===1?now.ink:hex(mix(rgb(old.ink),rgb(now.ink),u))
+ const direction=Number(old.number)>Number(now.number)?-1:1
+ rollDigits(g,old.number,now.number,right,88,38,color,600,true,u,direction)
+ rollDigits(g,old.elapsed,now.elapsed,816,960,32,'#fffdf8',500,false,u)
+ rollDigits(g,old.length,now.length,1816,960,32,'#ffffffd4',500,true,u)
+ if(prior)progressFill(g,old,1,t/transportTime)
+ progressFill(g,now,prior?ease((t-.22)/.3):1)
 }
 function infoLayer(layout,pages,accent){
  const layer=canvas(1920,1080),g=layer.getContext('2d')
@@ -404,7 +476,13 @@ function scene(s,project,art,audio,idx,total){
  const skin={palette,seed:chars(s.id).reduce((a,x)=>a+x.charCodeAt(0),0)%100}
  const {layout,lyrics}=preflight(s,project,total)
  const pose=sleevePose(lyrics)
- const cover=coverLayer(art,pose),layer=frameLayer(s,layout,palette,idx,total),info=infoLayer(layout,pages,palette[3])
+ const cover=coverLayer(art,pose),{layer,ordinalRight}=frameLayer(layout,total),info=infoLayer(layout,pages,palette[3])
+ function transport(t,playing){
+  // The last encoded frame reads e.g. 0:19. Don't flash 0:20 for a single frame.
+  const display=playing?Math.min(t,s.duration-1/30):t
+  return {number:pad(idx+1),ink:palette[3],elapsed:clock(display),length:clock(s.duration),
+   fraction:clamp(t/s.duration,0,1),accent}
+ }
  const spectrum=audio?makeSpectrum(audio):null
  let movingCover
  function transition(t,previous){
@@ -436,10 +514,20 @@ function scene(s,project,art,audio,idx,total){
    ctx.drawImage(previous.art,0,0,image.width,image.height)
    ctx.globalAlpha=state.blend;ctx.drawImage(art,0,0)
   }
-  return {bg:snapshot,art:image,pose:state.pose,accent:state.accent,elapsed:(previous?.elapsed||0)+t}
+  const panel=transport(t,true)
+  // If another skip interrupts the roll, keep just its two visible strips.
+  if(previous&&t<transportTime){
+   panel.strips=[[1400,56,420,64],[800,928,1032,64]].map(([x,y,w,h])=>{
+    const image=canvas(w,h),ctx=image.getContext('2d')
+    ctx.translate(-x,-y)
+    drawTransport(ctx,panel,previous.transport,t,ordinalRight)
+    return {image,x,y}
+   })
+  }
+  return {bg:snapshot,art:image,pose:state.pose,accent:state.accent,elapsed:(previous?.elapsed||0)+t,transport:panel}
  }
  function draw(c,t,playing,previous=null){
-  const g=c.getContext('2d',{alpha:false}),f=clamp(t/s.duration,0,1)
+  const g=c.getContext('2d',{alpha:false})
   g.setTransform(c.width/1920,0,0,c.height/1080,0,0)
   const from=playing?previous:null,state=transition(t,from)
   backdrop(t,from)
@@ -475,15 +563,7 @@ function scene(s,project,art,audio,idx,total){
   // When the large sleeve rises, reveal lyrics only once the first row clears it.
   lyrics?.draw(g,t,playing,out,from?.pose.side>pose.side ? .54 : .2)
   turntable(g,(previous?.elapsed||0)+t,playing,state.accent)
-  digits(g,clock(t),816,960,32,'#fffdf8')
-  const head=deck.left+(deck.right-deck.left)*f
-  line(g,deck.left,960,deck.right,960,'#ffffff48',5)
-  if(f>0){
-   const progress=g.createLinearGradient(deck.left,0,head,0)
-   progress.addColorStop(0,state.accent);progress.addColorStop(.78,state.accent);progress.addColorStop(1,'#fffdf4')
-   line(g,deck.left,960,head,960,progress,5)
-  }
-  circle(g,head,960,13,state.accent+'40');circle(g,head,960,6,'#fffdf4')
+  drawTransport(g,transport(t,playing),t<transportTime?from?.transport:null,t,ordinalRight)
   return i
  }
  return {draw,pages,endpoint,lyrics,layout,palette}
