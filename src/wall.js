@@ -35,18 +35,11 @@ const CoverWall=(()=>{
    }
   }
  }
- // Integrate smooth changes of speed, anchoring the original framing at
- // 3.1 s. Multiplying position by a changing speed would reverse some rows.
+ // Integrate v = 1 + 3(1 - t/3)² until 3 s. Braking is strongest
+ // at the start, then reaches zero exactly where normal speed takes over.
  function distance(t){
-  const start=.35,slow=1.65,normal=2.95
-  if(t>=normal)return t-3.1
-  const integral=x=>x*x*x*(1-x/2)
-  const settle=normal-slow,brake=slow-start
-  const atSlow=normal-3.1-settle*(.55+1)/2
-  if(t>=slow)return atSlow+.55*(t-slow)+.45*settle*integral((t-slow)/settle)
-  const atStart=atSlow-brake*(2.7+.55)/2
-  const x=Math.max(0,(t-start)/brake)
-  return atStart+2.7*(t-start)-(2.7-.55)*brake*integral(x)
+  const remaining=Math.max(0,1-t/3)
+  return t-3.1-3*remaining**3
  }
  function visit(layout,count,t,draw){
   const {pitch,rows}=layout,dt=distance(t)

@@ -21,10 +21,25 @@ const Motion=(()=>{
  }
  function sleeve(from,to,f){
   const x=unit(f)
-  // The sleeve reaches its final size slightly ahead of its vertical rest.
-  const size=1-(1-x)**4*(1+4*x),lift=1-(1-x)**3*(1+3*x)
+  // Concentrate motion in the middle of the dissolve, with flat ends.
+  const a=x**3,b=(1-x)**3
+  const size=5*a/(5*a+b),lift=3*a/(3*a+b)
   return {side:from.side+(to.side-from.side)*size,y:from.y+(to.y-from.y)*lift}
  }
- return {travel,logo,sleeve}
+ // Titles and their badges travel together. All delays use body time.
+ function info(t){
+  return {title:travel((t-.30)/.58),artist:travel((t-.46)/.54),meta:travel((t-.62)/.52)}
+ }
+ // Phase spans [-1, 1] even when short pages compress the handoff.
+ // Each line gives the outgoing copy 1/3 and incoming copy 2/3 of its turn.
+ function reviewLine(phase,n,count){
+  const handoff=-.16+(count<2?0:n/(count-1)-.5)*1.04
+  const incoming=phase>=handoff
+  const x=unit((phase-handoff)/(incoming ? .64 : -.32))
+  const opacity=x*x*(3-2*x)
+  const dy=incoming?10*(1-travel(x)):-6*(1-opacity)
+  return {incoming,opacity,dy}
+ }
+ return {travel,logo,sleeve,info,reviewLine}
 })()
 if(typeof module!=='undefined')module.exports=Motion

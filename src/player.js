@@ -364,11 +364,19 @@ function drawTransport(g,now,prior,t,right){
  if(prior)progressFill(g,old,1,t/transportTime)
  progressFill(g,now,prior?ease((t-.22)/.3):1)
 }
-function infoLayer(layout,pages,accent){
- const layer=canvas(1920,1080),g=layer.getContext('2d')
+function infoLayers(layout,pages,accent){
  const {title,artist,top,yArtist,yMeta,meta}=layout
- paintRun(g,title,816,top,'#fffaf3')
- paintRun(g,artist,816,yArtist,accent)
+ // Give each run its own transparent margin for long titles and badge shadows.
+ function band(top,height){
+  const y=Math.floor(top)-24,image=canvas(1104,Math.ceil(height)+48)
+  const g=image.getContext('2d')
+  g.translate(-768,-y)
+  return {image,g,y}
+ }
+ const heading=band(top,title?.height||0),byline=band(yArtist,artist?.height||0)
+ paintRun(heading.g,title,816,top,'#fffaf3')
+ paintRun(byline.g,artist,816,yArtist,accent)
+ const details=band(yMeta,525-yMeta),g=details.g
  let y=yMeta
  meta.rows.forEach((row,j)=>{
   let x=816
@@ -383,7 +391,7 @@ function infoLayer(layout,pages,accent){
   y+=h+12
  })
  line(g,816,525,1816-(pages.length>1?Math.min(540,pages.length*47)+16:0),525,'#ffffff50',1.6)
- return layer
+ return {heading,byline,details}
 }
 function ease(n){n=clamp(n,0,1);return n*n*(3-2*n)}
 function prepareLyrics(g,track,issues){
@@ -475,13 +483,11 @@ function reviewFrame(g,pages,i,t,playing,accent,out){
  }
  const count=Math.max(pages[a].rows.length,pages[b].rows.length)
  for(let n=0;n<count;n++){
-  const stagger=count<2?0:(n/(count-1)-.5)*1.12
-  const u=a===b?1:clamp((phase-stagger)/.44,-1,1)
-  const row=pages[u<0?a:b].rows[n]
+  const state=a===b?null:Motion.reviewLine(phase,n,count)
+  const row=pages[state?.incoming?b:a].rows[n]
   if(!row)continue
-  const fade=ease(Math.abs(u))
-  g.globalAlpha=out*fade*(playing&&a===0&&a===b?ease((t-.55)/.65):1)
-  text(g,row,816,590+n*64+Math.sign(u)*6*(1-fade),40,'#fffdf7',400)
+  g.globalAlpha=out*(state?.opacity??1)*(playing&&a===0?ease((t-.55)/.65):1)
+  text(g,row,816,590+n*64+(state?.dy??0),40,'#fffdf7',400)
  }
 }
 
@@ -514,7 +520,7 @@ function scene(s,project,art,audio,idx,total,part={head:0,tail:0}){
  const {layout,lyrics}=preflight(s,project,total)
  const wordmark=makeWordmark(temp,layout,project)
  const pose=sleevePose(lyrics)
- const cover=coverLayer(art,pose),{layer,ordinalRight}=frameLayer(layout,total),info=infoLayer(layout,pages,palette[3])
+ const cover=coverLayer(art,pose),{layer,ordinalRight}=frameLayer(layout,total),info=infoLayers(layout,pages,palette[3])
  function transport(t,playing){
   // The last encoded frame reads e.g. 0:19. Don't flash 0:20 for a single frame.
   const display=playing?Math.min(t,s.duration-1/30):t
@@ -606,10 +612,20 @@ function scene(s,project,art,audio,idx,total,part={head:0,tail:0}){
   g.drawImage(layer,0,0)
   let i=pages.findIndex(p=>p.end>t);if(i<0)i=pages.length-1
   const out=playing&&!ending?ease((s.duration-t)/.4):1
-  const alpha=playing?ease((t-.4)/.65)*out:1
+  const enter=Motion.info(playing?t:Infinity)
   g.save()
-  g.globalAlpha=alpha;g.translate(0,12*(1-alpha));g.drawImage(info,0,0)
-  if(spectrum){
+  function drawBand(band,u){
+   const alpha=u*out
+   if(!alpha)return
+   g.globalAlpha=alpha
+   g.drawImage(band.image,768,band.y+12*(1-alpha))
+  }
+  drawBand(info.heading,enter.title)
+  drawBand(info.byline,enter.artist)
+  drawBand(info.details,enter.meta)
+  const alpha=enter.artist*out
+  if(spectrum&&alpha){
+   g.save();g.translate(0,12*(1-alpha))
    const levels=spectrum(t+part.head)
    const bottom=Math.min(layout.yMeta-16,layout.yArtist+(layout.artist?.height||50)/2+28)
    const fill=g.createLinearGradient(0,bottom-80,0,bottom)
@@ -619,9 +635,11 @@ function scene(s,project,art,audio,idx,total,part={head:0,tail:0}){
     g.globalAlpha=alpha*(v<.015?.22:1)
     line(g,x,bottom,x,bottom-.1-80*v,fill,7)
    })
-   g.globalAlpha=alpha
+   g.restore()
   }
-  reviewFrame(g,pages,i,t,playing,accent,out)
+  g.globalAlpha=enter.meta*out
+  g.translate(0,12*(1-g.globalAlpha))
+  reviewFrame(g,pages,i,t,playing,accent,g.globalAlpha)
   g.restore()
   // When the large sleeve rises, reveal lyrics only once the first row clears it.
   lyrics?.draw(g,t,playing,out,from?.pose.side>pose.side ? .54 : .2)
