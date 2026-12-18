@@ -247,7 +247,7 @@ async function select(id,autoplay=false,at=0,from=null,ready=null){
  document.querySelector('.movie').hidden=!s;document.querySelector('.empty').hidden=!!s;$('editor').hidden=!s
  if(!s)return
  for(const [id,k] of Object.entries(fields))$(id).value=s[k]
- showTagButtons();refreshLyrics()
+ showTagButtons();refreshLyrics();scheduleLookup(autoplay)
  $('play').disabled=true;$('relink').classList.toggle('error',!!s.missing)
  $('relink').textContent=s.missing?'重新定位':'替换音频'
  $('wave').style.opacity='.65';updateTrim()
@@ -494,12 +494,33 @@ $('tagForm').onsubmit=e=>{
 on('titleTag',()=>editTag('titleTag'));on('albumTag',()=>editTag('albumTag'))
 on('closeTags',()=>$('tagDialog').close());on('clearTag',()=>applyTag(null))
 
+// Opt in for this session only. Never look up the next song during playback.
+let lookupTimer,lookupGeneration=0
+function scheduleLookup(autoplay=false){
+ clearTimeout(lookupTimer)
+ const version=++lookupGeneration,s=current(),hint=$('lyricHint')
+ hint.textContent='也可拖入 LRC 文件'
+ if(autoplay||!$('autoLookup').checked||!s||s.lyrics||s.missing||!s.title.trim())return
+ lookupTimer=setTimeout(async()=>{
+  if(s!==current()||s.lyrics||playing||exporting||$('lookup').open)return
+  hint.textContent='正在匹配…'
+  try{
+   const {title,artist,album,seconds}=s
+   const rows=await api('searchLyrics',{title,artist,album,seconds})
+   if(lookupGeneration===version&&current()===s&&!s.lyrics)
+    hint.textContent=rows.length?'找到 '+rows.length+' 个版本，点「在线匹配」查看':'未匹配到歌词，可修改搜索词'
+  }catch(e){
+   if(lookupGeneration===version&&current()===s)hint.textContent='自动查询失败，可点「在线匹配」重试'
+  }
+ },650)
+}
+for(const id of ['autoLookup','song','artist'])$(id).onchange=()=>scheduleLookup()
 function refreshLyrics(){
  const s=current(),l=s?.lyrics
  if(!s)return
  $('lyricFile').textContent=l?'更换 LRC':'导入 LRC'
  $('lyricTools').hidden=!l
- $('lyricHint').hidden=!!l
+ $('lyricHint').hidden=$('autoLookupLabel').hidden=!!l
  if(!l)return
  $('showLyrics').checked=!l.hidden
  const kind=l.cues.some(c=>c.sub)?'双语':'单语'
@@ -511,7 +532,7 @@ function refreshLyrics(){
 function changeLyrics(l){
  const s=current()
  if(!s)return
- s.lyrics=l;changed();rebuild()
+ s.lyrics=l;changed();rebuild();scheduleLookup()
 }
 async function importLyrics(file,s=current()){
  if(!file)return
@@ -828,6 +849,35 @@ async function checkStudio(){
  }
  assert($('summary').textContent.includes('1:36')&&$('bodyStart').value==='0:06.0','片头片尾时长或正片起点错误')
  assert(clip.audio.data[0].length===26*48000&&active.lyrics.cues[1].ms===900,'片头偏移未应用')
+ const originalLyrics=current().lyrics
+ $('lyricSearch').click()
+ await until(()=>$('lookupList').children.length===3,'在线歌词候选未载入')
+ assert($('lookupForm').querySelector('input').value===current().title&&$('queryArtist').value===current().artist,'搜索词未自动填充')
+ assert($('lookupList').firstElementChild.textContent.includes('同专辑')&&!$('useLyrics').disabled,'候选排序或同步歌词状态异常')
+ await api('qaScreen','lookup')
+ $('listenLyrics').click()
+ await until(()=>$('listenLyrics').textContent==='停止试听'&&$('lookupLines').querySelector('.now'),'选段试听未开始')
+ assert($('lookupLines').querySelector('.now').textContent.includes('沿着水岸走'),'试听未按正片起点定位')
+ $('lookupList').lastElementChild.click()
+ assert($('listenLyrics').hidden&&$('useLyrics').disabled&&$('downloadLyrics').textContent==='下载 TXT','纯文本误作同步歌词')
+ $('downloadLyrics').click()
+ await until(()=>$('lookupStatus').textContent.includes('download.txt'),'TXT 保存失败')
+ $('lookupList').firstElementChild.click()
+ $('downloadLyrics').click()
+ await until(()=>$('lookupStatus').textContent.includes('download.lrc'),'LRC 保存失败')
+ assert(current().lyrics===originalLyrics,'下载覆盖了原歌词')
+ $('useLyrics').click()
+ await until(()=>!$('lookup').open&&current().lyrics.name.includes('LRCLIB #1'),'同步歌词未写入工程')
+ assert(active.lyrics.cues[0].ms===0,'候选歌词时间错位')
+ await api('qaSave',project)
+ assert((await api('qaOpen')).tracks[0].lyrics.name===current().lyrics.name,'未能离线读取已选歌词')
+ changeLyrics(originalLyrics)
+ $('autoLookup').click()
+ changeLyrics(null)
+ await until(()=>$('lyricHint').textContent.includes('找到 3 个版本'),'缺歌词时自动查询失败')
+ assert(!current().lyrics,'自动查询覆盖了本地选择')
+ $('autoLookup').click();changeLyrics(originalLyrics)
+ console.log('Checked search, automatic matching, timed audition, plain text, downloads and project persistence')
  const dragWave=async(id,delta)=>{
   const s=current(),r=$('wave').getBoundingClientRect()
   const box=$(id).getBoundingClientRect()

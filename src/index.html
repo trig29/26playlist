@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'">
 <title>26playlist</title>
 <link rel="stylesheet" href="style.css">
-<script defer src="timeline.js"></script><script defer src="lyrics.js"></script><script defer src="spectrum.js"></script><script defer src="layout.js"></script><script defer src="motion.js"></script><script defer src="player.js"></script><script defer src="wall.js"></script><script defer src="studio.js"></script>
+<script defer src="timeline.js"></script><script defer src="lyrics.js"></script><script defer src="spectrum.js"></script><script defer src="layout.js"></script><script defer src="motion.js"></script><script defer src="player.js"></script><script defer src="wall.js"></script><script defer src="studio.js"></script><script defer src="lookup.js"></script>
 </head>
 <body>
 <header>
@@ -55,8 +55,9 @@
    </div>
    <div class="row trim"><span id="startLabel">起点</span><button id="less" title="提前 0.1 秒">−</button><input id="start" aria-label="片段起点，分秒或秒数"><button id="more" title="推后 0.1 秒">＋</button><button id="mark" title="将当前听到的位置设为新起点">从此处开始</button><span class="weak" id="whole"></span><div class="space"></div><span>正片时长</span><input type="range" id="duration" aria-label="片段时长，15 至 60 秒" min="15" max="60" step="0.1"><label class="row seconds"><input id="length" inputmode="decimal" aria-label="正片时长（秒）" title="输入秒数或用上下键微调 0.1 秒">秒</label></div>
    <div class="row lyricRow">
-    <h2>歌词</h2><button id="lyricFile">导入 LRC</button>
-    <span id="lyricHint">可直接拖入歌词文件，导入音频时自动匹配同名 LRC</span>
+    <h2>歌词</h2><button id="lyricFile">导入 LRC</button><button id="lyricSearch" title="用歌名和音乐家向 LRCLIB 查询歌词">在线匹配</button>
+    <label id="autoLookupLabel" class="check" title="本次运行中，选中缺歌词的曲目后将歌名和音乐家发给 LRCLIB"><input type="checkbox" id="autoLookup">缺歌词时自动查询 LRCLIB</label>
+    <span id="lyricHint">也可拖入 LRC 文件</span>
     <div id="lyricTools" class="row" hidden>
      <label class="check"><input type="checkbox" id="showLyrics">显示</label>
      <span id="lyricName"></span>
@@ -82,6 +83,20 @@
  </section>
 </main>
 <div id="notice" role="status" hidden></div>
+<dialog id="lookup" aria-labelledby="lookupTitle">
+ <div class="row"><h2 id="lookupTitle">在线匹配歌词</h2><span class="provider">LRCLIB</span><div class="space"></div><button id="lookupClose" aria-label="关闭">×</button></div>
+ <form id="lookupForm">
+  <label>歌名<input id="queryTitle" maxlength="240" required></label>
+  <label>音乐家<input id="queryArtist" maxlength="240" placeholder="可留空"></label>
+  <button class="cta" id="lookupSubmit">搜索</button>
+ </form>
+ <div id="lookupSource"></div>
+ <div id="lookupPanels">
+  <section><div class="lookupBar" id="lookupCount">匹配结果</div><div id="lookupList"></div></section>
+  <section><div class="lookupBar"><span id="lookupType">歌词预览</span><div class="space"></div><button id="listenLyrics" hidden>试听选段</button></div><div id="lookupLines"></div></section>
+ </div>
+ <div id="lookupActions" class="row"><span id="lookupStatus" role="status"></span><div class="space"></div><button id="downloadLyrics" disabled>下载 LRC</button><button class="cta" id="useLyrics" disabled>使用歌词</button></div>
+</dialog>
 <dialog id="tagDialog" aria-labelledby="tagHeading">
  <form id="tagForm">
   <div class="row"><h2 id="tagHeading"></h2><div class="space"></div><button type="button" id="closeTags" aria-label="关闭">×</button></div>

@@ -68,3 +68,12 @@ test('连续 71 秒首尾音轨，正片两端无淡出或重启，最后三秒�
  }
  assert.equal(pcm.at(-1),0)
 })
+test('无标签时从常见文件名推断歌名与音乐家，标签优先',async()=>{
+ const file=path.join(dir,'01 - 南岸来信 - 末班渡轮.wav')
+ ff('-i',media.resolve('demo:1'),'-t','16','-map_metadata','-1',file)
+ const s=await media.inspect(file)
+ assert.equal(s.artist,'南岸来信');assert.equal(s.title,'末班渡轮')
+ ff('-i',media.resolve('demo:1'),'-t','16','-metadata','artist=演奏者','-metadata','title=曲目','-metadata','album=唱片',file)
+ const tagged=await media.inspect(file)
+ assert.deepEqual([tagged.title,tagged.artist,tagged.album],['曲目','演奏者','唱片'])
+})

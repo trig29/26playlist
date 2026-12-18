@@ -66,8 +66,15 @@ async function inspect(p){
   const seconds=Number(audio?.duration||info.format.duration)
   if(!audio||!Number.isFinite(seconds)||seconds<15)throw Error('没有可用的音频或时长不足 15 秒')
   const tags=Object.fromEntries(Object.entries({...info.format.tags,...audio.tags}).map(([k,v])=>[k.toLowerCase(),String(v)]))
+  let title=tags.title?.trim(),artist=tags.artist?.trim()||tags.album_artist?.trim()||''
+  const stem=path.parse(file).name
+  // Only infer an artist from an untagged, explicitly delimited filename.
+  if(!title&&!artist){
+    const pair=stem.replace(/^\d{1,3}\s*[-.]\s+/,'').match(/^(.+?)\s+[-–—]\s+(.+)$/)
+    if(pair&&!/^\d+$/.test(pair[1])){artist=pair[1].trim();title=pair[2].trim()}
+  }
   const art=info.streams.some(x=>x.disposition?.attached_pic)?await extract(file).catch(()=>''):''
-  return {id:randomUUID(),file:p,seconds,lyrics:await sidecar(file),title:tags.title||path.parse(file).name,artist:tags.artist||tags.album_artist||'',album:tags.album||'',date:tags.date||tags.year||'',genre:tags.genre||'',art,note:'',start:0,duration:Math.min(20,Timeline.floorStep(seconds)),enabled:true}
+  return {id:randomUUID(),file:p,seconds,lyrics:await sidecar(file),title:title||stem,artist,album:tags.album||'',date:tags.date||tags.year||'',genre:tags.genre||'',art,note:'',start:0,duration:Math.min(20,Timeline.floorStep(seconds)),enabled:true}
 }
 async function demos(){
   const names=[['末班渡轮','南岸来信','离岸以后','2026.04.17','Dream Pop'],['Side B','June Arcade','Turn It Over','2024.08.02','Indie Rock'],['凌晨一点','折返线','夜间公路','2025.11.21','Ambient'],

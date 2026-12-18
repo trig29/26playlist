@@ -77,3 +77,38 @@ dialog{width:450px;color:var(--white);background:#1c2427;border:1px solid #45505
 @media(max-height:820px){aside{gap:8px;padding-top:12px}.titles{gap:4px;padding-top:8px}.queueHead{padding-top:8px;margin-top:0}}
 #bodyStart{width:74px;text-align:center;font-size:12px;padding:3px 4px;margin:0}
 #bodyField{gap:5px}.cut{flex-wrap:wrap}#pauseEdge{color:var(--accent)}
+
+/* Online lyrics */
+#lyricSearch{color:var(--accent)}
+#autoLookupLabel{white-space:nowrap}
+#lyricHint{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lookup{width:min(850px,93vw);padding:22px 24px}
+#lookupTitle{font-size:18px}
+.provider{color:var(--accent);font-size:11px;letter-spacing:.09em}
+#lookupClose{font-size:21px;line-height:1;background:none;border:0;padding:4px 6px;color:var(--soft)}
+#lookupForm{display:grid;grid-template-columns:1.3fr 1fr auto;gap:12px;align-items:end;margin:15px 0 9px}
+#lookupForm button{height:36px;padding-inline:24px}
+#lookupSource,#lookupStatus{font-size:12px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lookupSource{margin-bottom:16px}
+#lookupPanels{display:grid;grid-template-columns:43% 57%;border:1px solid #384247;border-radius:12px;overflow:hidden;background:#13191c}
+#lookupPanels section{min-width:0}
+#lookupPanels section+section{border-left:1px solid #384247}
+.lookupBar{height:43px;display:flex;align-items:center;color:#c3cfd1;background:#21292d;border-bottom:1px solid var(--line);padding:0 15px;font-size:12px;font-weight:550}
+#listenLyrics{font-size:12px;color:var(--accent);padding:3px 8px}
+#lookupLines,#lookupList{overflow:auto;height:clamp(200px,42vh,380px);overscroll-behavior:contain}
+#lookupList{padding:6px}
+#lookupList button{display:block;width:100%;text-align:left;border-color:transparent;background:transparent;padding:11px 12px;margin-bottom:2px;white-space:normal}
+#lookupList button:hover{background:#20292d}
+#lookupList [aria-pressed=true]{background:#223b33;border-color:#3d6658}
+#lookupList b,#lookupList small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lookupList small{color:#b2bfc1;font-size:12px;margin-top:4px}
+#lookupList .kind{font-size:11px;color:var(--accent);margin-bottom:4px}
+#lookupList .kind.plain{color:#a5afb4}
+#lookupLines{font-size:14px;line-height:1.65;color:#bfcbcd;padding:13px 16px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+#lookupLines .cue{display:grid;grid-template-columns:59px 1fr;gap:5px;padding:6px 0}
+#lookupLines .cue span{font-size:11px;color:#82979a;font-variant-numeric:tabular-nums;padding-top:3px}
+#lookupLines .cue.now,#lookupLines .cue.now span{color:var(--accent);font-weight:600}
+#lookupActions{margin-top:17px}
+#lookupActions button{flex-shrink:0}
+#lookupList .emptyResult{padding:14px;color:var(--soft);line-height:1.8}
+@media(max-width:1200px){.lyricRow{flex-wrap:wrap}.lyricRow h2,.lyricRow button{flex-shrink:0}#lyricTools{flex:1 1 435px}}
