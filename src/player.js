@@ -1,6 +1,7 @@
 'use strict'
 const TAU=Math.PI*2, controls={speed:1.25,pulse:1}
 const pad=n=>String(n).padStart(2,'0'),clock=s=>Math.floor(s/60)+':'+pad(Math.floor(s%60))
+const durationClock=t=>Number.isInteger(t)?clock(t):clock(t)+'.'+Math.round(t*10)%10
 const clamp=(n,a,b)=>Math.max(a,Math.min(n,b)),chars=t=>Array.from(t)
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16))
 const hex=a=>"#"+a.map(v=>clamp(Math.round(v),0,255).toString(16).padStart(2,"0")).join("")
@@ -299,9 +300,16 @@ function rollDigits(g,old,value,x,y,size,ink,weight,right,u,direction=1){
  if(u===1||old===value)return digits(g,value,x,y,size,ink,weight,right)
  if(u===0)return digits(g,old,x,y,size,ink,weight,right)
  font(g,size,weight)
+ if(old.length!==value.length){
+  g.save()
+  const alpha=g.globalAlpha
+  g.globalAlpha=alpha*(1-u);digits(g,old,x,y-size*.26*u,size,ink,weight,right)
+  g.globalAlpha=alpha*u;digits(g,value,x,y+size*.26*(1-u),size,ink,weight,right)
+  g.restore();return
+ }
  const slot=g.measureText('0').width,n=Math.max(old.length,value.length)
  old=old.padStart(n);value=value.padStart(n)
- const widths=Array.from(value,ch=>ch===':'?g.measureText(ch).width:slot)
+ const widths=Array.from(value,ch=>/\d/.test(ch)?slot:g.measureText(ch).width)
  const width=widths.reduce((a,b)=>a+b,0)
  if(right)x-=width
  g.save();g.textAlign='center'
@@ -524,7 +532,7 @@ function scene(s,project,art,audio,idx,total,part={head:0,tail:0}){
  function transport(t,playing){
   // The last encoded frame reads e.g. 0:19. Don't flash 0:20 for a single frame.
   const display=playing?Math.min(t,s.duration-1/30):t
-  return {number:pad(idx+1),ink:palette[3],elapsed:clock(display),length:clock(s.duration),
+  return {number:pad(idx+1),ink:palette[3],elapsed:clock(display),length:durationClock(s.duration),
    fraction:clamp(t/s.duration,0,1),accent}
  }
  const spectrum=audio?makeSpectrum(audio):null

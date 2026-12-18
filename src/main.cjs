@@ -4,6 +4,7 @@ const media=require('./media.cjs')
 const Lyrics=require('./lyrics.js')
 const qa=!app.isPackaged&&process.argv.includes('--verify')
 const showcase=qa&&process.argv.includes('--showcase')
+const fractional=qa&&process.argv.includes('--fractional')
 const grainTest=qa&&process.argv.includes('--grain')
 let trial=0
 app.setName('26playlist')
@@ -71,7 +72,7 @@ const api={
   detach:()=>{projectFile=null},
   exportStart:async title=>{
     if(job)throw Error('已有导出任务')
-    const dest=qa?path.join(app.getPath('userData'),grainTest?'trial'+(trial++)+'.mp4':showcase?'showcase.mp4':'review.mp4'):(await dialog.showSaveDialog(win,{defaultPath:title.replaceAll('/','-')+'.mp4',filters:[{name:'MP4 视频',extensions:['mp4']}]})).filePath
+    const dest=qa?path.join(app.getPath('userData'),grainTest?'trial'+(trial++)+'.mp4':showcase?'showcase.mp4':fractional?'fractional.mp4':'review.mp4'):(await dialog.showSaveDialog(win,{defaultPath:title.replaceAll('/','-')+'.mp4',filters:[{name:'MP4 视频',extensions:['mp4']}]})).filePath
     if(!dest)return false
     job=await new media.ExportJob(dest).init();return true
   },
@@ -110,6 +111,6 @@ app.whenReady().then(()=>{
     if(job){e.preventDefault();win.webContents.send('exporting');return}
   })
   Menu.setApplicationMenu(Menu.buildFromTemplate([{role:'appMenu'},{role:'editMenu'},{label:'视图',submenu:[{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{role:'togglefullscreen'}]},{role:'windowMenu'}]))
-  win.loadFile(path.join(__dirname,'index.html'),{query:qa?{verify:'1',showcase:Number(showcase),grain:Number(grainTest),...(process.argv.includes('--quick')?{quick:'1'}:{})}:{}})
+  win.loadFile(path.join(__dirname,'index.html'),{query:qa?{verify:'1',fractional:Number(fractional),showcase:Number(showcase),grain:Number(grainTest),...(process.argv.includes('--quick')?{quick:'1'}:{})}:{}})
 })
 app.on('window-all-closed',()=>app.quit())

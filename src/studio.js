@@ -9,7 +9,7 @@ const qa=location.search.startsWith('?verify=1')
 const empty=()=>({version:1,title:new Date().getFullYear()+' 年度歌单',author:'',introName:'',intro:true,outro:true,match:true,tracks:[]})
 let project=empty(),selected='',active=null,clip=null,peaks=null,art=null,loadVersion=0,position=0
 let playing=false,audioCtx,node,anchor=0,loop=false,draftTimer,noticeTimer,prepareTimer,dragId,exporting=false,cancelled=false,dirty=false
-let artVersion=0,dragOffset=0,sourceKey='',resumeOnLoad=false,animationId=0
+let artVersion=0,waveDrag=null,sourceKey='',resumeOnLoad=false,animationId=0
 let previous=null,upcoming=null
 let introWall=null,wallRequest=null
 async function prepareWall(){
@@ -94,7 +94,7 @@ function queue(){
    clearTimeout(prepareTimer);prepare()
   }
  }
- $('summary').textContent=items.length+' 首 · '+clock(sum)
+ $('summary').textContent=items.length+' 首 · '+durationClock(sum)
  $('export').disabled=!items.length
  listElement.replaceChildren()
  project.tracks.forEach((s,i)=>{
@@ -156,11 +156,13 @@ async function importFiles(files){
  }
  if(failed.length)notify(failed.join(' / '))
 }
-function updateTrim(){
- const s=current();if(!s)return
- $('start').value=stamp(s.start);$('whole').textContent='全长 '+clock(s.seconds)
- const part=spanFor(s),{head,tail,bodyStart,length}=part
- $('duration').max=Math.max(s.duration,Math.min(60,Math.floor(part.available)));$('duration').value=s.duration
+function updateTrim(preview=null){
+ const track=current();if(!track)return
+ const s=preview?{...track,...preview}:track
+ const {head,tail}=spanFor(track),part=Timeline.range(s,head,tail)
+ const {bodyStart,length}=part
+ $('start').value=stamp(s.start);$('whole').textContent='全长 '+stamp(s.seconds)
+ $('duration').max=Math.max(s.duration,Timeline.resizeLimit(s,part));$('duration').value=s.duration
  $('segments').hidden=!head&&!tail
  $('startLabel').textContent=head?'片头起点':'起点'
  $('bodyField').hidden=!head;$('bodyStart').value=stamp(bodyStart)
@@ -168,8 +170,9 @@ function updateTrim(){
  $('mainRange').textContent='正片 '+stamp(bodyStart)+' – '+stamp(bodyStart+s.duration)
  $('tailRange').textContent=tail?'片尾 '+tail+' 秒':''
  $('returnBody').disabled=part.invalid
- $('length').textContent=s.duration+' 秒';$('range').textContent=stamp(s.start)+' – '+stamp(s.start+length)+' · '+length+' 秒'
- $('seek').max=s.duration
+ if(document.activeElement!==$('length')||preview)$('length').value=s.duration.toFixed(1)
+ $('range').textContent=stamp(s.start)+' – '+stamp(s.start+length)+' · '+length+' 秒'
+ if(!preview)$('seek').max=s.duration
  const canvas=$('wave'),g=canvas.getContext('2d'),w=canvas.width,h=canvas.height
  g.clearRect(0,0,w,h)
  const unit=w/s.seconds,x=s.start*unit,body=bodyStart*unit,end=body+s.duration*unit,last=x+length*unit
@@ -179,7 +182,18 @@ function updateTrim(){
   const a=peaks?peaks[Math.floor(i/w*peaks.length)]*43:0
   line(g,i,50-a,i,50+a,zones.find(([l,r])=>i>=l&&i<r)?.[3]||'#516066',2)
  }
- for(const k of new Set([x,body,end,last]))line(g,k,0,k,h,'#cdffe4',5)
+ for(const k of new Set([x,body,end]))line(g,k,0,k,h,'#cdffe4',5)
+ if(tail)line(g,last,0,last,h,'#c8bbff',5)
+ $('endGrip').style.left=Math.min(100,end/w*100)+'%'
+ $('tailGrip').hidden=!tail||last>w+.001
+ $('tailGrip').style.left=Math.min(100,last/w*100)+'%'
+ separateGrips()
+ if(preview&&waveDrag){
+  const at=waveDrag.mode==='move'?s.start:waveDrag.mode==='tail'?s.start+length:bodyStart+s.duration
+  $('trimTip').hidden=false
+  $('trimTip').style.left='clamp(96px,'+at/s.seconds*100+'%,100% - 96px)'
+  $('trimTip').textContent=({move:'起点',end:'正片结束',tail:'截断'})[waveDrag.mode]+' '+stamp(at)+' · '+s.duration.toFixed(1)+' 秒'
+ }
 }
 function paint(){
  if(!active||resumeOnLoad)return
@@ -333,29 +347,70 @@ function next(delta,auto=false){
  const dest=list[(i+delta+list.length)%list.length]
  select(dest.id,auto||playing,0,playing&&position>=0&&position<=current().duration?active.endpoint(previous,auto?current().duration:position):null)
 }
-function trim(at,d){
- const s=current();if(!s)return
+function applyTrim({start,duration}){
+ const s=current()
  const resume=playing||resumeOnLoad
  stop();resumeOnLoad=resume;clip=null;position=0
- const {available}=spanFor(s)
- const limit=available>=15&&d<=available?available:s.seconds
- s.duration=clamp(Math.round(d),15,Math.min(60,Math.floor(limit)))
- s.start=clamp(Math.round(at*10)/10,0,Math.floor((limit-s.duration)*10)/10)
+ s.start=start;s.duration=duration
  previous=null
  sourceKey='';queue();rebuild();changed()
  clearTimeout(prepareTimer);prepareTimer=setTimeout(prepare,150)
 }
-function waveTime(event){
- const r=$('wave').getBoundingClientRect()
- return (event.clientX-r.left)/r.width*current().seconds
+function trim(at){
+ const s=current();if(s)applyTrim(Timeline.move(s,spanFor(s),at))
 }
-$('wave').onpointerdown=e=>{
- const s=current(),t=waveTime(e)
- dragOffset=t>=s.start&&t<=s.start+spanFor(s).length?t-s.start:0
- $('wave').setPointerCapture(e.pointerId);trim(t-dragOffset,s.duration)
+function setDuration(value){
+ const s=current();if(!s)return
+ if(Number.isFinite(value)){
+  const next=Timeline.resize(s,spanFor(s),value)
+  if(next.duration!==s.duration)applyTrim(next)
+ }
+ $('length').value=s.duration.toFixed(1)
 }
-$('wave').onpointermove=e=>{if($('wave').hasPointerCapture(e.pointerId))trim(waveTime(e)-dragOffset,current().duration)}
-$('duration').oninput=()=>trim(current().start,+$('duration').value)
+const wavebox=$('wavebox')
+// On long recordings the fixed outro can be narrower than a hit target.
+function separateGrips(){
+ const s=current()
+ wavebox.classList.toggle('tight',!!s&&!$('tailGrip').hidden&&Timeline.outro*wavebox.clientWidth/s.seconds<22)
+}
+new ResizeObserver(separateGrips).observe(wavebox)
+function dragRange(e){
+ const {track,part,mode,origin,offset,scale}=waveDrag
+ const delta=(e.clientX-origin)*scale
+ return mode==='move'?Timeline.move(track,part,offset+delta):Timeline.resize(track,part,track.duration+delta)
+}
+wavebox.onpointerdown=e=>{
+ if(e.button!==0||waveDrag||!current())return
+ const track=current(),part=spanFor(track),r=$('wave').getBoundingClientRect()
+ const scale=track.seconds/r.width,t=(e.clientX-r.left)*scale
+ const mode=e.target===$('endGrip')?'end':e.target===$('tailGrip')?'tail':'move'
+ const offset=t>=track.start&&t<=track.start+part.length?track.start:t
+ waveDrag={track,part,mode,origin:e.clientX,offset,scale,id:e.pointerId}
+ wavebox.setPointerCapture(e.pointerId)
+ wavebox.classList.add(mode==='move'?'moving':'resizing')
+ updateTrim(dragRange(e))
+}
+wavebox.onpointermove=e=>{
+ if(waveDrag?.id===e.pointerId&&waveDrag.track===current())updateTrim(dragRange(e))
+}
+function finishDrag(e){
+ if(waveDrag?.id!==e.pointerId)return
+ const track=waveDrag.track
+ const next=e.type==='pointerup'&&track===current()?dragRange(e):null
+ waveDrag=null;wavebox.classList.remove('moving','resizing');$('trimTip').hidden=true
+ if(next&&(next.start!==track.start||next.duration!==track.duration))applyTrim(next)
+ else updateTrim()
+}
+wavebox.onpointerup=wavebox.onpointercancel=wavebox.onlostpointercapture=finishDrag
+$('duration').oninput=()=>setDuration(+$('duration').value)
+$('length').onchange=e=>setDuration(Number(e.target.value.trim().replace(',','.')||NaN))
+$('length').onkeydown=e=>{
+ if(e.key==='Enter')e.target.blur()
+ if(e.key==='Escape'){e.target.value=current().duration.toFixed(1);e.target.blur()}
+ if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+  e.preventDefault();setDuration(current().duration+(e.key==='ArrowUp' ? .1 : -.1))
+ }
+}
 for(const field of ['start','bodyStart']){
  $(field).onchange=()=>{
  const v=$(field).value.trim().replace('：',':').split(':').map(Number)
@@ -363,12 +418,12 @@ for(const field of ['start','bodyStart']){
  if(!Number.isFinite(t))return updateTrim()
  const head=field==='bodyStart'?spanFor(current()).head:0
  if(t<head&&head)notify('片头需要前面 6 秒音频，正片最早从 0:06 开始。')
- trim(t-head,current().duration)
+ trim(t-head)
  }
  $(field).onkeydown=e=>{if(e.key==='Enter')e.target.blur()}
 }
 $('seek').oninput=()=>seek(+$('seek').value)
-$('match').onchange=()=>{project.match=$('match').checked;if(current())trim(current().start,current().duration);changed()}
+$('match').onchange=()=>{project.match=$('match').checked;if(current())applyTrim(current());changed()}
 for(const k of ['title','author','introName'])$(k).oninput=()=>{project[k]=$(k).value;changed();rebuild()}
 for(const [id,k] of Object.entries(fields))$(id).oninput=()=>{
  const s=current();s[k]=$(id).value
@@ -497,16 +552,16 @@ on('relink',async()=>{
  const [file]=await api('select','one');if(!file)return
  const info=await api('inspect',file),s=current()
  if(!s.lyrics)s.lyrics=info.lyrics
- Object.assign(s,{file,seconds:info.seconds,missing:false});s.duration=Math.min(s.duration,Math.floor(s.seconds))
- s.start=Math.min(s.start,s.seconds-s.duration);if(!s.art)s.art=info.art
+ Object.assign(s,{file,seconds:info.seconds,missing:false});s.duration=Math.min(s.duration,Timeline.floorStep(s.seconds))
+ s.start=Math.min(s.start,Timeline.floorStep(s.seconds-s.duration));if(!s.art)s.art=info.art
  changed();await select(s.id)
 })
-on('less',()=>trim(current().start-.1,current().duration))
-on('more',()=>trim(current().start+.1,current().duration))
+on('less',()=>trim(current().start-.1))
+on('more',()=>trim(current().start+.1))
 on('mark',()=>{
  const s=current(),at=readTime()
  // Reserve the preceding intro when marking a body cue.
- trim(s.start+at,s.duration)
+ trim(s.start+at)
 })
 on('play',toggle);on('prev',()=>next(-1));on('next',()=>next(1))
 function setLoop(value){
@@ -594,7 +649,7 @@ async function exportVideo(single=false){
  pause();busy=true
  try{if(!await api('exportStart',single?list[0].title:p.title||'年度歌单'))return}finally{busy=false}
  exporting=true;cancelled=false
- const dialog=$('modal'),progress=dialog.querySelector('progress'),total=parts.reduce((sum,x)=>sum+x.span.length*30,0)
+ const dialog=$('modal'),progress=dialog.querySelector('progress'),total=parts.reduce((sum,x)=>sum+Timeline.frames(x.span.length),0)
  $('showFile').hidden=true;$('cancel').textContent='取消导出';$('cancel').disabled=false
  progress.value=0;progress.hidden=false;$('jobTitle').textContent='正在导出 · 1080p / 30 fps';dialog.showModal()
  const target=canvas(1920,1080);let frameCount=0,outgoing=null
@@ -608,7 +663,7 @@ async function exportVideo(single=false){
    const n=all.indexOf(s)
    const screen=scene(track,p,image,pcmView(pcm),n<0?i:n,n<0?list.length:all.length,span)
    check();await api('start',pcm)
-   for(let frame=0;frame<span.length*30;frame++){
+   for(let frame=0;frame<Timeline.frames(span.length);frame++){
     check();screen.draw(target,(frame-span.head*30)/30,true,outgoing,true,wall)
     await api('frame',await bytes(target,'image/jpeg'))
     frameCount++
@@ -624,7 +679,7 @@ async function exportVideo(single=false){
   check();$('jobDesc').textContent='正在合并音轨并核对视频时长…'
   $('cancel').disabled=true
   const dest=await api('finish')
-  progress.value=1;$('jobTitle').textContent='导出完成';$('jobDesc').textContent=clock(total/30)+'  ·  '+list.length+' 首\n'+dest
+  progress.value=1;$('jobTitle').textContent='导出完成';$('jobDesc').textContent=durationClock(total/30)+'  ·  '+list.length+' 首\n'+dest
   $('showFile').hidden=false
   return dest
  }catch(e){
@@ -773,6 +828,49 @@ async function checkStudio(){
  }
  assert($('summary').textContent.includes('1:36')&&$('bodyStart').value==='0:06.0','片头片尾时长或正片起点错误')
  assert(clip.audio.data[0].length===26*48000&&active.lyrics.cues[1].ms===900,'片头偏移未应用')
+ const dragWave=async(id,delta)=>{
+  const s=current(),r=$('wave').getBoundingClientRect()
+  const box=$(id).getBoundingClientRect()
+  const x=Math.round(id==='wave'?r.left+(s.start+10)*r.width/s.seconds:box.left+box.width/2)
+  const dest=x+Math.round(delta*r.width/s.seconds)
+  const y=Math.round(r.top+r.height/2)
+  assert(document.elementFromPoint(x,y)?.id===id,'波形拖动热区异常 '+id)
+  const oldKey=key(s)
+  await api('qaClick',x,dest,y)
+  await until(()=>key(s)!==oldKey&&clip?.key===key(s),'波形拖动未生效 '+id)
+  assert($('trimTip').hidden&&!waveDrag,'松手后未退出拖动')
+ }
+ await dragWave('endGrip',-.7)
+ assert(current().start===0&&current().duration===19.3&&+$('duration').value===19.3,'首曲拖动终点改变了起点或时长精度')
+ assert(clip.audio.data[0].length===253*4800&&active.pages.at(-1).end===19.3,'小数时长与试听或乐评时间不一致')
+ await dragWave('wave',1.2)
+ assert(current().start===1.2&&current().duration===19.3&&$('bodyStart').value==='0:07.2','整体移动改变了时长')
+ await api('qaScreen','trimhead')
+ await select(project.tracks.at(-1).id)
+ await dragWave('tailGrip',-1.3)
+ assert(current().start===0&&current().duration===23.7&&finishAt()===28.7,'片尾拖动改变了固定的片尾长度')
+ await dragWave('endGrip',.6)
+ assert(current().start===0&&current().duration===24.3&&$('length').value==='24.3','片尾前的正片结束手柄异常')
+ await api('qaScreen','trimtail')
+ $('length').value='22.6';$('length').dispatchEvent(new Event('change'))
+ await until(()=>clip?.key===key(current()),'输入小数时长后未载入')
+ assert(current().duration===22.6&&+$('duration').value===22.6,'时长输入框与滑块不同步')
+ await api('qaSave',project)
+ const reload=await api('qaOpen')
+ assert(reload.tracks[0].duration===19.3&&reload.tracks.at(-1).duration===22.6,'小数时长未随工程保存')
+ console.log('Checked trim handles, decimal playback, moving and round trip')
+ if(args.get('fractional')==='1'){
+  reload.tracks=[reload.tracks[0],reload.tracks.at(-1)]
+  await replace(reload,true)
+  assert($('summary').textContent.includes('0:52.9'),'总时长未保留小数')
+  await api('qaSave',project)
+  await api('qaDone',!!(await exportVideo()))
+  return
+ }
+ setDuration(25)
+ await select(first)
+ setDuration(20);trim(0)
+ await until(()=>clip?.key===key(current()),'选段恢复失败')
  $('introName').value='河畔';$('introName').dispatchEvent(new Event('input'))
  await previewEdge(true)
  assert(playing&&readTime()< -5,'片头预览未从黑场开始')
@@ -795,7 +893,7 @@ async function checkStudio(){
  $('bodyStart').value='0:12.5';$('bodyStart').dispatchEvent(new Event('change'))
  await until(()=>clip&&clip.key===key(current()),'首曲截取失败')
  assert(current().start===6.5&&$('start').value==='0:06.5','片头与正片起点未联动')
- trim(0,20)
+ trim(0)
  await previewEdge(false)
  assert(playing&&position>=22&&clip.audio.data[0].length===30*48000,'片尾试听时长异常')
  seek(24.9)

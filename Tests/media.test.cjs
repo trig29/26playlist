@@ -27,8 +27,8 @@ test('内嵌封面读取',async()=>{
 })
 test('时长与边界',async()=>{
  const s=await media.inspect('demo:0')
- for(const duration of [14,61,19.3])assert.throws(()=>media.validate({...s,duration}))
- for(const duration of [15,20,60])media.validate({...s,duration})
+ for(const duration of [14,61,19.31,NaN,"19.3"])assert.throws(()=>media.validate({...s,duration}))
+ for(const duration of [15,19.3,20,59.9,60])media.validate({...s,duration})
  assert.throws(()=>media.validate({...s,start:43}))
  assert.throws(()=>media.resolve('https://example.org/test.mp3'))
  const short=path.join(dir,'short.wav')

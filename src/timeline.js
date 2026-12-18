@@ -8,10 +8,30 @@ const Timeline=(()=>{
  function returnProgress(t){
   return Math.max(0,Math.min(1,(t-returnDelay)/returnDuration))
  }
+ // One editing step is exactly 3 video frames or 4800 stereo samples.
+ const frames=seconds=>Math.round(seconds*10)*3
+ const floorStep=seconds=>Math.floor(seconds*10+1e-8)/10
+ const snap=seconds=>Math.round(seconds*10)/10
+ function resizeLimit(s,part){
+  // If the enabled titles cannot fit even the minimum duration, allow
+  // editing the body alone. The existing export warning remains in effect.
+  const end=part.available-s.start>=15-1e-8?part.available:s.seconds
+  return Math.max(15,Math.min(60,floorStep(end-s.start)))
+ }
+ function resize(s,part,duration){
+  return {start:s.start,duration:Math.max(15,Math.min(resizeLimit(s,part),snap(duration)))}
+ }
+ function move(s,part,start){
+  const limit=part.available>=s.duration?part.available:s.seconds
+  return {start:Math.max(0,Math.min(floorStep(limit-s.duration),snap(start))),duration:s.duration}
+ }
  function span(s,p,list){
   const head=list[0]===s&&p.intro!==false?intro:0
   const tail=list.at(-1)===s&&p.outro!==false?outro:0
-  const length=head+s.duration+tail
+  return range(s,head,tail)
+ }
+ function range(s,head,tail){
+  const length=snap(head+s.duration+tail)
   const bodyStart=Math.round((s.start+head)*1e6)/1e6
   const available=s.seconds-head-tail
   const invalid=s.start+length>s.seconds+.002
@@ -24,8 +44,8 @@ const Timeline=(()=>{
   return '《'+s.title+'》含'+edges+'需 '+part.length+' 秒，起点后仅剩 '+Math.max(0,s.seconds-s.start).toFixed(1)+' 秒。'+fix+'，也可关闭'+edges+'。'
  }
  function total(p,list){
-  return list.length?list.reduce((n,s)=>n+s.duration,0)+(p.intro!==false?intro:0)+(p.outro!==false?outro:0):0
+  return list.length?snap(list.reduce((n,s)=>n+s.duration,0)+(p.intro!==false?intro:0)+(p.outro!==false?outro:0)):0
  }
- return {intro,outro,hold,returnProgress,span,issue,total}
+ return {intro,outro,hold,returnProgress,span,range,issue,total,frames,floorStep,resizeLimit,resize,move}
 })()
 if(typeof module!=='undefined')module.exports=Timeline

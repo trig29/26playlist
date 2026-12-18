@@ -48,3 +48,29 @@ test('片尾标志按原时间的一半速度归中，随后停留三秒',()=>{
  assert.equal(Timeline.returnProgress(2),1)
  assert.equal(Timeline.outro-2,3)
 })
+
+test('拖动终点保留起点，按十分之一秒吸附，限制正片时长和片头片尾',()=>{
+ const s={...song(10.3),seconds:62.48},part=Timeline.span(s,{},[s])
+ for(const [input,duration] of [[0,15],[19.34,19.3],[19.36,19.4],[65,41.1]]){
+  const r=Timeline.resize(s,part,input)
+  assert.deepEqual(r,{start:10.3,duration})
+  assert(!Timeline.range({...s,...r},6,5).invalid)
+ }
+ const long={...s,seconds:400}
+ assert.equal(Timeline.resize(long,Timeline.span(long,{},[]),70).duration,60)
+ const fractional={...s,duration:16.2}
+ assert.deepEqual(Timeline.move(fractional,part,80),{start:35.2,duration:16.2})
+ assert.deepEqual(Timeline.move(fractional,part,-1),{start:0,duration:16.2})
+})
+test('每个 0.1 秒均对应 3 帧，连续小数选段不累积误差',async()=>{
+ for(let n=150;n<=600;n++){
+  const s=song(0,n/10)
+  assert.equal(Timeline.frames(s.duration),3*n)
+  assert.equal(Timeline.frames(Timeline.span(s,{},[s]).length),3*(n+110))
+ }
+ assert.equal(Timeline.total({},[song(0,19.3),song(0,22.6)]),52.9)
+ const s=song(1.2,19.3),part=Timeline.span(s,{},[s])
+ const pcm=await media.clip(s,true,part)
+ assert.equal(pcm.length,909*3200)
+ assert.equal(pcm.at(-1),0)
+})

@@ -67,7 +67,7 @@ async function inspect(p){
   if(!audio||!Number.isFinite(seconds)||seconds<15)throw Error('没有可用的音频或时长不足 15 秒')
   const tags=Object.fromEntries(Object.entries({...info.format.tags,...audio.tags}).map(([k,v])=>[k.toLowerCase(),String(v)]))
   const art=info.streams.some(x=>x.disposition?.attached_pic)?await extract(file).catch(()=>''):''
-  return {id:randomUUID(),file:p,seconds,lyrics:await sidecar(file),title:tags.title||path.parse(file).name,artist:tags.artist||tags.album_artist||'',album:tags.album||'',date:tags.date||tags.year||'',genre:tags.genre||'',art,note:'',start:0,duration:Math.min(20,Math.floor(seconds)),enabled:true}
+  return {id:randomUUID(),file:p,seconds,lyrics:await sidecar(file),title:tags.title||path.parse(file).name,artist:tags.artist||tags.album_artist||'',album:tags.album||'',date:tags.date||tags.year||'',genre:tags.genre||'',art,note:'',start:0,duration:Math.min(20,Timeline.floorStep(seconds)),enabled:true}
 }
 async function demos(){
   const names=[['末班渡轮','南岸来信','离岸以后','2026.04.17','Dream Pop'],['Side B','June Arcade','Turn It Over','2024.08.02','Indie Rock'],['凌晨一点','折返线','夜间公路','2025.11.21','Ambient'],
@@ -91,17 +91,17 @@ async function waveform(p){
   return peaks.map(v=>Math.sqrt(v/top))
 }
 function validate(s){
-  if(!Number.isInteger(s.duration)||s.duration<15||s.duration>60||!Number.isFinite(s.start)||s.start<0||s.start+s.duration>s.seconds+.002)throw Error('片段超出音频范围，请调整起点或时长')
+  if(!Number.isFinite(s.duration)||!Number.isInteger(s.duration*10)||s.duration<15||s.duration>60||!Number.isFinite(s.start)||s.start<0||s.start+s.duration>s.seconds+.002)throw Error('片段超出音频范围，请调整起点或时长')
 }
 async function clip(s,match,{head=0,tail=0}={}){
   validate(s)
   if(![0,Timeline.intro].includes(head)||![0,Timeline.outro].includes(tail))throw Error('片头或片尾时长无效')
-  const file=resolve(s.file),d=head+s.duration+tail
+  const file=resolve(s.file),d=Timeline.range(s,head,tail).length
   if(s.start+d>s.seconds+.002)throw Error('首尾选段超出音频范围，请调整选段')
   const buf=await ff(['-ss',String(s.start),'-i',file,'-t',String(d),'-map','0:a:0','-vn','-ar','48000','-ac','2','-f','f32le','pipe:1'])
   const data=new Float32Array(buf.buffer,buf.byteOffset,buf.length/4)
   if(data.length<(d-.25)*96000)throw Error('素材不足，请重新定位音频或调整起点')
-  const out=new Int16Array(d*96000)
+  const out=new Int16Array(Timeline.frames(d)*3200)
   let sum=0,peak=0
   for(const v of data){sum+=v*v;peak=Math.max(peak,Math.abs(v))}
   const scale=Math.min(.992/Math.max(.001,peak),match?Math.min(6,.125/Math.sqrt(sum/data.length||1)):1)
@@ -120,7 +120,7 @@ class ExportJob {
   assert(){if(this.aborted)throw Error('导出已取消')}
   async start(samples){
     this.assert()
-    if(this.encoder||!(samples instanceof Int16Array)||samples.length%96000||samples.length>(60+Timeline.intro+Timeline.outro)*96000)throw Error('无效的音频片段')
+    if(this.encoder||!(samples instanceof Int16Array)||!samples.length||samples.length%9600||samples.length>(60+Timeline.intro+Timeline.outro)*96000)throw Error('无效的音频片段')
     await fs.appendFile(path.join(this.dir,'sound.raw'),Buffer.from(samples.buffer,samples.byteOffset,samples.byteLength))
     this.assert()
     this.expected=samples.length/3200;this.frames=0
