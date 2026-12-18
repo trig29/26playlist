@@ -1,6 +1,7 @@
 const {app,BrowserWindow,ipcMain,dialog,Menu,shell} = require('electron')
 const path=require('node:path'),sync=require('node:fs')
 const media=require('./media.cjs')
+const Lyrics=require('./lyrics.js')
 const qa=!app.isPackaged&&process.argv.includes('--verify')
 app.setName('26playlist')
 if(qa){
@@ -12,7 +13,7 @@ const draft=()=>path.join(app.getPath('userData'),'draft.json')
 const audio=['mp3','flac','m4a','wav','aac','aif','aiff','ogg','opus','caf','alac','wma']
 const projectFilter=[{name:'26playlist 工程',extensions:['26playlist']}]
 async function select(type){
-  const filters=type==='art'?[{name:'封面',extensions:['png','jpg','jpeg','webp']}]:type==='project'?projectFilter:[{name:'音频',extensions:audio}]
+  const filters=type==='lyrics'?[{name:'同步歌词',extensions:['lrc']}]:type==='art'?[{name:'封面',extensions:['png','jpg','jpeg','webp']}]:type==='project'?projectFilter:[{name:'音频',extensions:audio}]
   return (await dialog.showOpenDialog(win,{filters,properties:type==='audio'?['openFile','multiSelections']:['openFile']})).filePaths
 }
 function store(p,data){
@@ -42,12 +43,13 @@ function readProject(file){
     for(const key of ['id','title','album','genre','artist','note','date','art'])if(typeof s[key]!=='string')throw Error('工程内曲目信息无效')
     if(s.art&&!/^data:image\/(jpeg|svg\+xml);base64,/.test(s.art))throw Error('内嵌封面格式错误')
     if(s.note.length>10000)throw Error('乐评内容异常')
+    if(s.lyrics!=null)Lyrics.validate(s.lyrics)
     media.validate(s)
   }
   return p
 }
 const api={
-  demos:media.demos,inspect:media.inspect,cover:media.cover,waveform:media.waveform,clip:media.clip,select,
+  readLyrics:media.readLyrics,demos:media.demos,inspect:media.inspect,cover:media.cover,waveform:media.waveform,clip:media.clip,select,
   draft:()=>sync.existsSync(draft())?readProject(draft()):null,
   saveDraft:p=>{if(!qa)store(draft(),p)},
   open:async()=>{

@@ -5,6 +5,7 @@ const {once} = require('node:events')
 const {homedir} = require('node:os')
 const {randomUUID} = require('node:crypto')
 const {existsSync} = require('node:fs')
+const Lyrics=require('./lyrics.js')
 const root = path.resolve(__dirname, '..')
 const resources = path.join(root, 'Resources')
 function bin(name) {
@@ -40,19 +41,38 @@ async function extract(p){
   if(!bytes.length)throw Error('无法读取封面')
   return 'data:image/jpeg;base64,'+bytes.toString('base64')
 }
+async function readLyrics(file){
+  if(!path.isAbsolute(file)||!/[.]lrc$/i.test(file))throw Error('请选择本机 LRC 歌词')
+  const stat=await fs.stat(file)
+  if(!stat.isFile()||stat.size>2*1024*1024)throw Error('请选择不超过 2 MB 的 LRC 文件')
+  const bytes=await fs.readFile(file)
+  const enc=bytes[0]===255&&bytes[1]===254?'utf-16le':bytes[0]===254&&bytes[1]===255?'utf-16be':'utf-8'
+  let source
+  try{source=new TextDecoder(enc,{fatal:true}).decode(bytes)}
+  catch{source=new TextDecoder('gb18030').decode(bytes)}
+  return Lyrics.parse(source,path.basename(file))
+}
+async function sidecar(file){
+  const stem=file.slice(0,-path.extname(file).length)
+  for(const ext of ['.lrc','.LRC']){
+    try{return await readLyrics(stem+ext)}
+    catch(e){if(e.code!=='ENOENT')return null}
+  }
+  return null
+}
 async function inspect(p){
   const file=resolve(p),info=await probe(file),audio=info.streams.find(x=>x.codec_type==='audio')
   const seconds=Number(audio?.duration||info.format.duration)
   if(!audio||!Number.isFinite(seconds)||seconds<15)throw Error('没有可用的音频或时长不足 15 秒')
   const tags=Object.fromEntries(Object.entries({...info.format.tags,...audio.tags}).map(([k,v])=>[k.toLowerCase(),String(v)]))
   const art=info.streams.some(x=>x.disposition?.attached_pic)?await extract(file).catch(()=>''):''
-  return {id:randomUUID(),file:p,seconds,title:tags.title||path.parse(file).name,artist:tags.artist||tags.album_artist||'',album:tags.album||'',date:tags.date||tags.year||'',genre:tags.genre||'',art,note:'',start:0,duration:Math.min(20,Math.floor(seconds)),enabled:true}
+  return {id:randomUUID(),file:p,seconds,lyrics:await sidecar(file),title:tags.title||path.parse(file).name,artist:tags.artist||tags.album_artist||'',album:tags.album||'',date:tags.date||tags.year||'',genre:tags.genre||'',art,note:'',start:0,duration:Math.min(20,Math.floor(seconds)),enabled:true}
 }
 async function demos(){
   const names=[['末班渡轮','南岸来信','离岸以后','2026.04.17','Dream Pop'],['Side B','June Arcade','Turn It Over','2024.08.02','Indie Rock'],['凌晨一点','折返线','夜间公路','2025.11.21','Ambient']]
   const notes=[await fs.readFile(path.join(resources,'notes.txt'),'utf8'),'最喜欢鼓手在最后一段抢进来的那半拍。跑步的时候放这首，总会忍不住提前冲刺。','这一年写了很多次开头。最后真正写完的那一晚，耳机里一直循环着这段钢琴。键盘的敲击声落在两个音符中间，听着刚好也像是伴奏。第二天醒来，电脑还亮着，窗外的树已经被积雪压弯了腰。我把最后一段从头读了一遍，突然觉得可以交稿了。']
   return Promise.all(names.map(async ([title,artist,album,date,genre],i)=>({
-    id:randomUUID(),file:'demo:'+i,title,artist,album,date,genre,note:notes[i],seconds:62,duration:20,start:0,enabled:true,
+    id:randomUUID(),file:'demo:'+i,lyrics:await sidecar(resolve('demo:'+i)),title,artist,album,date,genre,note:notes[i],seconds:62,duration:20,start:0,enabled:true,
     ...(i===0?{albumTag:{text:'Best Album Pick',color:'#ffda89'}}:i===1?{titleTag:{text:'On Repeat',color:'#ffc2b5'}}:{}),
     art:'data:image/svg+xml;base64,'+(await fs.readFile(path.join(resources,'cover'+i+'.svg'))).toString('base64')
   })))
@@ -125,4 +145,4 @@ class ExportJob {
     await fs.rm(this.dir,{recursive:true,force:true})
   }
 }
-module.exports={validate,inspect,cover,clip,waveform,demos,probe,resolve,ExportJob}
+module.exports={readLyrics,validate,inspect,cover,clip,waveform,demos,probe,resolve,ExportJob}

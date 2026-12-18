@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'">
 <title>26playlist</title>
 <link rel="stylesheet" href="style.css">
-<script defer src="spectrum.js"></script><script defer src="player.js"></script><script defer src="studio.js"></script>
+<script defer src="lyrics.js"></script><script defer src="spectrum.js"></script><script defer src="player.js"></script><script defer src="studio.js"></script>
 </head>
 <body>
 <header>
@@ -38,6 +38,18 @@
    <div class="row cut"><h2>截取片段</h2><span id="range"></span><div class="space"></div><button id="loop" aria-pressed="false">↻ 循环片段</button><button id="previewPart">试听衔接</button><button id="single">导出本首</button></div>
    <div id="wavebox"><canvas id="wave" width="1800" height="100" title="拖动高亮选区调整起点"></canvas></div>
    <div class="row trim"><span>起点</span><button id="less" title="提前 0.1 秒">−</button><input id="start" aria-label="片段起点，分秒或秒数"><button id="more" title="推后 0.1 秒">＋</button><button id="mark" title="将当前听到的位置设为新起点">从此处开始</button><span class="weak" id="whole"></span><div class="space"></div><span>时长</span><input type="range" id="duration" aria-label="片段时长，15 至 60 秒" min="15" max="60"><output id="length"></output></div>
+   <div class="row lyricRow">
+    <h2>歌词</h2><button id="lyricFile">导入 LRC</button>
+    <span id="lyricHint">可直接拖入歌词文件，导入音频时自动匹配同名 LRC</span>
+    <div id="lyricTools" class="row" hidden>
+     <label class="check"><input type="checkbox" id="showLyrics">显示</label>
+     <span id="lyricName"></span>
+     <span>偏移</span><button id="earlier" title="提前 0.1 秒">−</button>
+     <input id="lyricDelay" aria-label="歌词偏移秒数，负值提前，正值推后" inputmode="decimal">
+     <span>秒</span><button id="later" title="推后 0.1 秒">＋</button>
+     <button id="removeLyrics" title="从曲目移除，保留原文件">移除</button>
+    </div>
+   </div>
    <div class="editgrid">
     <div class="metadata">
      <div class="tagField"><div class="row"><label for="song">歌名</label><button id="titleTag" aria-label="编辑歌名标签"></button></div><input id="song" maxlength="120"></div><label>音乐家<input id="artist" maxlength="120"></label>

@@ -144,7 +144,8 @@ function badge(g,tag,x,y,large){
  }
  return w
 }
-function coverLayer(art){
+function coverLayer(art,hasLyrics){
+ const side=hasLyrics?512:616,x=412-side/2,y=hasLyrics?180:205
  const layer=canvas(1920,1080),g=layer.getContext('2d')
  const shade=g.createLinearGradient(0,0,0,1080)
  shade.addColorStop(0,'#050d182c');shade.addColorStop(.35,'#050d1809');shade.addColorStop(1,'#07132486')
@@ -152,8 +153,8 @@ function coverLayer(art){
  const veil=g.createLinearGradient(300,0,1480,0);veil.addColorStop(0,'#09142300');veil.addColorStop(1,'#06121d48')
  g.fillStyle=veil;g.fillRect(0,0,1920,1080)
  g.save();g.shadowBlur=60;g.shadowOffsetY=24;g.shadowColor='#020b165e';g.fillStyle='#081419'
- g.beginPath();g.roundRect(104,205,616,616,19);g.fill();g.clip();g.drawImage(art,104,205,616,616);g.restore()
- g.beginPath();g.roundRect(104,205,616,616,19);g.strokeStyle='#ffffff24';g.lineWidth=2;g.stroke()
+ g.beginPath();g.roundRect(x,y,side,side,19);g.fill();g.clip();g.drawImage(art,x,y,side,side);g.restore()
+ g.beginPath();g.roundRect(x,y,side,side,19);g.strokeStyle='#ffffff24';g.lineWidth=2;g.stroke()
  return layer
 }
 function frameLayer(s,project,accent,idx,total){
@@ -200,15 +201,116 @@ function infoLayer(s,pages,accent){
   if(tagged)badge(g,albumTag,col+Math.min(width,available)+16,461,false)
   col+=span
  })
- line(g,x,525,1814-(pages.length>1?pages.length*47+16:0),525,'#ffffff50',1.6)
+ line(g,x,525,1814-(pages.length>1?Math.min(540,pages.length*47)+16:0),525,'#ffffff50',1.6)
  return layer
 }
 function ease(n){n=clamp(n,0,1);return n*n*(3-2*n)}
+function prepareLyrics(g,track){
+ const data=Lyrics.clip(track)
+ if(!data)return null
+ const {cues,bilingual}=data
+ // Keep wrapping and font measurement outside the frame loop.
+ function fit(value,primary){
+  const weight=primary?600:450,normal=primary?37:30
+  font(g,normal,weight)
+  const width=g.measureText(value).width
+  if(width<=670)return {size:normal,rows:[value],weight}
+  if(width<815)return {size:Math.floor(normal*670/width),rows:[value],weight}
+  const parts=chars(value)
+  let split=Math.round(parts.length/2)
+  for(let i=0;i<Math.min(14,split);i++){
+   const br=[split-i,split+i].find(n=>/[ ，、。！？,.!?]/u.test(parts[n-1]))
+   if(br&&br>=parts.length*.32&&br<=parts.length*.68){split=br;break}
+  }
+  return {size:primary?30:26,rows:[parts.slice(0,split).join('').trim(),parts.slice(split).join('').trim()],weight}
+ }
+ const blocks=cues.map((c,i)=>{
+  if(!c.main)return null
+  const main=fit(c.main,true)
+  const second=bilingual?c.sub:cues[i+1]?.main
+  const sub=second?fit(second,false):null
+  return {main,sub}
+ })
+ function draw(g,t,playing,out){
+  const now=Math.round(t*1000)
+  // Start lifting the outgoing line slightly before the timestamp.
+  let i=Lyrics.at(cues,now)
+  if(playing&&i>=0&&cues[i+1]&&now>=cues[i+1].ms-Math.min(130,(cues[i+1].ms-cues[i].ms)*.35))i++
+  if(i<0)return
+  const prior=blocks[i-1],current=blocks[i]
+  const lead=i>0?Math.min(130,(cues[i].ms-cues[i-1].ms)*.35):0
+  const tail=Math.min(150,((cues[i+1]?.ms??Infinity)-cues[i].ms)*.42)
+  const progress=playing&&cues[i].ms>0?ease((now-cues[i].ms+lead)/(lead+tail)):1
+  const opacity=playing?out*ease((t-.2)/.44):1
+  g.save();g.textAlign='center';g.shadowColor='#040c14a8';g.shadowBlur=9;g.shadowOffsetY=2
+  function print(row,y,alpha,color){
+   if(!row||alpha<=0)return
+   g.globalAlpha=opacity*alpha
+   row.rows.forEach((value,n)=>text(g,value,412,y+(n-(row.rows.length-1)/2)*(row.size+6),row.size,color,row.weight,678))
+  }
+  function drawBlock(block,alpha,dy){
+   if(!block||alpha<=0)return
+   const gap=block.sub?54+(block.main.rows.length-1)*18+(block.sub.rows.length-1)*16:0
+   const middle=block.sub?779:772
+   const center=middle+dy+(block.main.rows.length-1)*9-((block.sub?.rows.length||1)-1)*8
+   print(block.main,center-gap/2,alpha,'#fffdf8')
+   print(block.sub,center+gap/2,alpha*(bilingual?.84:.55),'#f2f6fa')
+  }
+  const roll=!bilingual&&prior?.sub&&current&&prior.main.rows.length===1&&prior.sub.rows.length===1&&current.main.rows.length===1&&(!current.sub||current.sub.rows.length===1)
+  if(roll&&progress<1){
+   print(prior.main,752-30*progress,1-progress,'#fffdf8')
+   print({...current.main,size:30+7*progress},806-(current.sub?54:34)*progress,.55+.45*progress,'#fffdf8')
+   print(current.sub,828-22*progress,.55*progress,'#f2f6fa')
+  }else{
+   drawBlock(prior,Math.max(0,1-1.8*progress),-8*progress)
+   drawBlock(current,Math.max(0,1.8*progress-.8),8*(1-progress))
+  }
+  g.restore()
+ }
+ return {draw,bilingual,cues}
+}
+
+// Stagger the line handoffs around the original page boundary. Each row
+// has only one text layer at a time, even during scrubbing and export.
+function reviewFrame(g,pages,i,t,playing,accent,out){
+ const p=pages[i]
+ let a=i,b=i,phase=0
+ if(playing&&pages.length>1){
+  const next=t-p.start<p.end-t?i:i+1
+  if(next>0&&next<pages.length){
+   const edge=pages[next].start
+   const half=Math.min(.37,(edge-pages[next-1].start)*.42,(pages[next].end-edge)*.42)
+   if(half>0&&Math.abs(t-edge)<half){
+    a=next-1;b=next;phase=(t-edge)/half
+   }
+  }
+ }
+ const slide=a===b?0:ease((phase+1)/2)
+ if(pages.length>1){
+  const pitch=Math.min(47,540/pages.length)
+  const pos=k=>1812-(pages.length-1-k)*pitch
+  pages.forEach((_,k)=>line(g,pos(k)-pitch*.46,525,pos(k),525,'#ffffff55',5))
+  const cursor=pos(a)+(pos(b)-pos(a))*slide
+  line(g,cursor-pitch*.67,525,cursor,525,accent,6)
+ }
+ const count=Math.max(pages[a].rows.length,pages[b].rows.length)
+ for(let n=0;n<count;n++){
+  const stagger=count<2?0:(n/(count-1)-.5)*1.12
+  const u=a===b?1:clamp((phase-stagger)/.44,-1,1)
+  const row=pages[u<0?a:b].rows[n]
+  if(!row)continue
+  const fade=ease(Math.abs(u))
+  g.globalAlpha=out*fade*(playing&&a===0&&a===b?ease((t-.55)/.65):1)
+  text(g,row,818,590+n*64+Math.sign(u)*6*(1-fade),40,'#fffdf7',400,994)
+ }
+}
+
 function scene(s,project,art,audio,idx,total){
  const small=canvas(192,108),bg=small.getContext('2d'),temp=canvas(1,1).getContext('2d')
  const pages=pagesFor(temp,s.note,s.duration),palette=sampleCover(art),accent=palette[3]
  const skin={palette,seed:chars(s.id).reduce((a,x)=>a+x.charCodeAt(0),0)%100}
- const cover=coverLayer(art),layer=frameLayer(s,project,accent,idx,total),info=infoLayer(s,pages,accent)
+ const lyrics=prepareLyrics(temp,s)
+ const cover=coverLayer(art,!!lyrics),layer=frameLayer(s,project,accent,idx,total),info=infoLayer(s,pages,accent)
  const spectrum=audio?makeSpectrum(audio):null
  function base(g,t){
   background({bg},t,skin);g.drawImage(small,0,0,1920,1080);g.drawImage(cover,0,0)
@@ -231,14 +333,10 @@ function scene(s,project,art,audio,idx,total){
   }
   g.drawImage(layer,0,0)
   let i=pages.findIndex(p=>p.end>t);if(i<0)i=pages.length-1
-  const p=pages[i],out=playing?ease((s.duration-t)/.4):1
+  const out=playing?ease((s.duration-t)/.4):1
   const alpha=playing?ease((t-.4)/.65)*out:1
   g.save()
   g.globalAlpha=alpha;g.translate(0,12*(1-alpha));g.drawImage(info,0,0)
-  if(pages.length>1)pages.forEach((_,k)=>{
-   const x=1812-(pages.length-1-k)*47
-   line(g,x-(k===i?33:22),525,x,525,k===i?accent:'#ffffff66',6)
-  })
   if(spectrum){
    const levels=spectrum(t)
    const fill=g.createLinearGradient(0,276,0,352)
@@ -248,9 +346,9 @@ function scene(s,project,art,audio,idx,total){
     line(g,x,351,x,351-0.1-84*v,fill,7)
    })
   }
-  g.globalAlpha=playing?out*(i===0?ease((t-.55)/.65):ease((t-p.start)/.16)):1
-  p.rows.forEach((row,n)=>text(g,row,818,590+n*64,40,'#fffdf7',400,994))
+  reviewFrame(g,pages,i,t,playing,accent,out)
   g.restore()
+  lyrics?.draw(g,t,playing,out)
   if(playing){for(const x of [275,293])line(g,x,947,x,973,'#162026',9)}
   else{g.fillStyle='#162026';g.beginPath();g.moveTo(274,944);g.lineTo(300,960);g.lineTo(274,976);g.fill()}
   text(g,clock(t),510,960,32,'#fffdf8',500)
@@ -260,5 +358,5 @@ function scene(s,project,art,audio,idx,total){
   circle(g,head,960,17,accent+'38');circle(g,head,960,10,'#fffdf4')
   return i
  }
- return {draw,pages,endpoint}
+ return {draw,pages,endpoint,lyrics}
 }

@@ -141,6 +141,7 @@ function rebuild(){
  const s=current();if(!s||!art)return
  const songs=included(),i=songs.indexOf(s)
  active=scene(s,project,art,clip?.audio,i<0?project.tracks.indexOf(s):i,i<0?project.tracks.length:songs.length)
+ refreshLyrics()
  const n=chars(s.note).length
  $('count').textContent=n+' / 380 字 · '+Number((n/s.duration).toFixed(1))+' 字/秒'
  $('count').classList.toggle('error',n>380)
@@ -171,7 +172,7 @@ async function select(id,autoplay=false,at=0,from=null,ready=null){
  document.querySelector('.movie').hidden=!s;document.querySelector('.empty').hidden=!!s;$('editor').hidden=!s
  if(!s)return
  for(const [id,k] of Object.entries(fields))$(id).value=s[k]
- showTagButtons()
+ showTagButtons();refreshLyrics()
  $('play').disabled=true;$('relink').classList.toggle('error',!!s.missing)
  $('relink').textContent=s.missing?'重新定位':'替换音频'
  $('wave').style.opacity='.65';updateTrim()
@@ -361,6 +362,52 @@ $('tagForm').onsubmit=e=>{
 on('titleTag',()=>editTag('titleTag'));on('albumTag',()=>editTag('albumTag'))
 on('closeTags',()=>$('tagDialog').close());on('clearTag',()=>applyTag(null))
 
+function refreshLyrics(){
+ const s=current(),l=s?.lyrics
+ if(!s)return
+ $('lyricFile').textContent=l?'更换 LRC':'导入 LRC'
+ $('lyricTools').hidden=!l
+ $('lyricHint').hidden=!!l
+ if(!l)return
+ $('showLyrics').checked=!l.hidden
+ const kind=l.cues.some(c=>c.sub)?'双语':'单语'
+ const status=!l.hidden&&!active?.lyrics?' · 片段内无歌词':''
+ $('lyricName').textContent=kind+' · '+l.name+status
+ $('lyricName').title=l.name
+ $('lyricDelay').value=String(l.delay/1000)
+}
+function changeLyrics(l){
+ const s=current()
+ if(!s)return
+ s.lyrics=l;changed();rebuild()
+}
+async function importLyrics(file,s=current()){
+ if(!file)return
+ if(!s)throw Error('请先选择一首歌曲。')
+ const lyric=await api('readLyrics',file)
+ if(!project.tracks.includes(s))return
+ if(s===current())changeLyrics(lyric)
+ else{s.lyrics=lyric;changed()}
+}
+function adjustLyrics(ms){
+ const l=current()?.lyrics
+ if(!l)return
+ if(!Number.isFinite(ms))return refreshLyrics()
+ changeLyrics({...l,delay:clamp(Math.round(ms),-3600000,3600000)})
+}
+on('lyricFile',async()=>{
+ const s=current()
+ if(playing)pause()
+ const [file]=await api('select','lyrics')
+ await importLyrics(file,s)
+})
+on('removeLyrics',()=>changeLyrics(null))
+$('showLyrics').onchange=()=>changeLyrics({...current().lyrics,hidden:!$('showLyrics').checked})
+on('earlier',()=>adjustLyrics(current().lyrics.delay-100))
+on('later',()=>adjustLyrics(current().lyrics.delay+100))
+$('lyricDelay').onchange=()=>adjustLyrics(Number($('lyricDelay').value)*1000)
+$('lyricDelay').onkeydown=e=>{if(e.key==='Enter')e.target.blur()}
+
 async function changeArt(file){
  if(!file||!current())return
  const s=current(),version=++artVersion
@@ -372,6 +419,7 @@ on('art',async()=>changeArt((await api('select','art'))[0]))
 on('relink',async()=>{
  const [file]=await api('select','one');if(!file)return
  const info=await api('inspect',file),s=current()
+ if(!s.lyrics)s.lyrics=info.lyrics
  Object.assign(s,{file,seconds:info.seconds,missing:false});s.duration=Math.min(s.duration,Math.floor(s.seconds))
  s.start=Math.min(s.start,s.seconds-s.duration);if(!s.art)s.art=info.art
  changed();await select(s.id)
@@ -393,7 +441,24 @@ window.ondrop=async e=>{
  const files=Array.from(e.dataTransfer.files,f=>window.studio.file(f)).filter(Boolean)
  try{
   const pic=files.find(x=>/\.(jpe?g|png|webp)$/i.test(x))
-  await importFiles(files.filter(x=>x!==pic))
+  const lyrics=files.filter(x=>/[.]lrc$/i.test(x))
+  const audio=files.filter(x=>x!==pic&&!lyrics.includes(x))
+  const before=project.tracks.length
+  await importFiles(audio)
+  const fresh=project.tracks.slice(before)
+  if(lyrics.length===1&&audio.length===0)await importLyrics(lyrics[0])
+  else if(lyrics.length){
+   const stem=x=>x.split('/').pop().replace(/[.][^.]+$/,'').toLowerCase()
+   let missed=0
+   for(const file of lyrics){
+    const pool=audio.length?fresh:project.tracks
+    const matches=pool.filter(s=>stem(s.file)===stem(file))
+    const s=matches.length===1?matches[0]:fresh.length===1&&lyrics.length===1?fresh[0]:null
+    if(s)await importLyrics(file,s)
+    else missed++
+   }
+   if(missed)notify(missed+' 份歌词未匹配到唯一的同名音频，可选中曲目后单独拖入。')
+  }
   if(pic)await changeArt(pic)
  }catch(e){report(e)}
 }
@@ -469,6 +534,11 @@ async function checkStudio(){
  console.log('Loaded',project.tracks.length,active?.pages.length)
  assert(active&&clip,'No audio or scene')
  const first=current().id
+ assert(active.lyrics?.bilingual&&active.lyrics.cues[1].sub==='你在雾气里画了一艘船','未识别双语')
+ $('showLyrics').click();assert(!active.lyrics,'歌词开关未隐藏')
+ $('showLyrics').click();assert(active.lyrics?.bilingual,'歌词开关未恢复')
+ adjustLyrics(-100);assert(active.lyrics.cues[1].ms===3000,'歌词提前失败')
+ adjustLyrics(0)
  $('queue').querySelector('input').click()
  assert(included().length===2&&$('summary').textContent.includes('2 首'),'勾选后时长未更新')
  $('queue').querySelector('input').click()
@@ -513,14 +583,23 @@ async function checkStudio(){
  await until(()=>current().id!==first&&readTime()>.2,'连续切歌失败')
  assert(playing&&anchor===scheduled&&previous&&current()===project.tracks[1],'缺少预加载转场')
  pause()
- console.log('Checked timed handoff',position)
+ assert(active.lyrics&&!active.lyrics.bilingual,'单语歌词识别失败')
+ seek(4);await png('mono',$('player'))
+ console.log('Checked timed handoff and lyrics',position)
+ await select(project.tracks[2].id)
+ assert(!active.lyrics,'无歌词布局错误')
+ await png('instrumental',$('player'))
  await select(first)
+ adjustLyrics(100)
  const items=project.tracks
  items[0].duration=15;items[1].duration=20;items[2].duration=60
  items[0].start=2.6;items[2].start=1.2
  ;[items[1],items[2]]=[items[2],items[1]]
  await api('qaSave',project);await replace(await api('qaOpen'),true)
  assert(current().titleTag.text==='年度私藏'&&current().albumTag.text==='Best Album Pick'&&project.customTags[0].color==='#aedcfc','工程标签读写失败')
+ assert(active.lyrics?.cues[1].ms===600&&current().lyrics.delay===100,'未保留歌词偏移或片段定位异常')
+ adjustLyrics(0)
+ assert(active.lyrics.cues[1].ms===500,'原曲起点匹配失败')
  assert(current().start===2.6&&project.tracks[1].duration===60,'工程读写错误')
  ;[project.tracks[1],project.tracks[2]]=[project.tracks[2],project.tracks[1]]
  assert(active.pages.at(-1).end===15,'时间错误')
