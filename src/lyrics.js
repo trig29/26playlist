@@ -6,7 +6,7 @@ const Lyrics=(()=>{
  function parse(source,name){
   const groups=new Map()
   const offset=Number(source.match(/^\s*\[offset\s*:\s*([+-]?\d+)\s*\]/im)?.[1]||0)
-  let times=[]
+  let times=[],expanded=0
   for(const raw of source.split(/\r\n?|\n/)){
    let line=raw.trim()
    if(!line||/^\[[a-z][\w-]*\s*:/i.test(line)){times=[];continue}
@@ -20,6 +20,8 @@ const Lyrics=(()=>{
    else if(line.startsWith('['))continue
    const rows=line.replace(/<\d+:\d{1,2}(?:[.:]\d{1,3})?>/g,'')
     .split(/\s*\/\/\s*|\s+[|/]\s+|\\n/).map(x=>x.trim()).filter(Boolean)
+   expanded+=times.length*(line.length+1)
+   if(expanded>4*1024*1024)throw Error('歌词重复段落过长')
    for(const ms of times){
     if(!groups.has(ms))groups.set(ms,[])
     const group=groups.get(ms)
@@ -57,6 +59,52 @@ const Lyrics=(()=>{
   if(!cues.some(c=>c.main))return null
   return {cues,bilingual:l.cues.some(c=>c.sub)}
  }
- return {parse,validate,clip,at}
+ function timestamp(ms){
+  const pad=n=>String(n).padStart(2,'0')
+  return pad(Math.floor(ms/60000))+':'+pad(Math.floor(ms/1000)%60)+'.'+String(ms%1000).padStart(3,'0')
+ }
+ // A shared offset keeps even a negative first cue lossless. Editor playback
+ // delay stays a project setting, independent of the original time codes.
+ function serialize(lyric){
+  validate(lyric)
+  const offset=Math.max(0,-(lyric.cues[0]?.ms||0))
+  const rows=offset?['[offset:'+offset+']']:[]
+  for(const {ms,main,sub} of lyric.cues){
+   const stamp='['+timestamp(ms+offset)+']'
+   rows.push(stamp+main)
+   if(main&&sub)rows.push(stamp+sub)
+  }
+  return rows.join('\n')+'\n'
+ }
+ function chineseLines(lyric){
+  return lyric.cues.filter(c=>c.main&&c.sub&&c.main!==c.sub&&/\p{Script=Han}/u.test(c.sub)&&
+    !/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(c.sub)).length
+ }
+ // Exact timestamps win before nearby matches. Never pair by row index:
+ // translation tracks often omit instrumental breaks and repeated lines.
+ function pair(original,translation){
+  const base=parse(original,'lyrics.lrc')
+  if(!translation)return base
+  let translated
+  try{translated=parse(translation,'translation.lrc').cues}catch{return base}
+  const occupied=new Set(),pending=[]
+  for(const line of translated){
+   if(!line.main)continue
+   const i=at(base.cues,line.ms)
+   if(base.cues[i]?.ms===line.ms){
+    occupied.add(i)
+    if(base.cues[i].main&&base.cues[i].main!==line.main)base.cues[i].sub=line.main
+   }else pending.push({i,line})
+  }
+  for(const {i,line} of pending){
+   const j=[i,i+1].filter(n=>base.cues[n]).sort((a,b)=>Math.abs(base.cues[a].ms-line.ms)-Math.abs(base.cues[b].ms-line.ms))[0]
+   const cue=base.cues[j]
+   if(cue?.main&&!cue.sub&&!occupied.has(j)&&Math.abs(cue.ms-line.ms)<=350&&cue.main!==line.main){
+    cue.sub=line.main;occupied.add(j)
+   }
+  }
+  return base
+ }
+ return {parse,validate,clip,at,timestamp,serialize,chineseLines,pair}
 })()
 if(typeof module!=='undefined')module.exports=Lyrics

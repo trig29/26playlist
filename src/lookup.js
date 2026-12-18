@@ -1,5 +1,6 @@
 'use strict'
 ;(()=>{
+ const providers={ne:'网易云音乐',qq:'QQ 音乐',kg:'酷狗音乐',lr:'LRCLIB'}
  const dialog=$('lookup'),list=$('lookupList'),lines=$('lookupLines')
  const use=$('useLyrics'),download=$('downloadLyrics'),listen=$('listenLyrics')
  let track,choice,lyric,requestId=0,sound,frame,highlight,listenId=0
@@ -55,9 +56,9 @@
    status('纯文本可下载，无法同步到视频。')
    return
   }
-  lyric=Lyrics.parse(row.source,'LRCLIB #'+row.id+' · '+row.title+'.lrc')
-  const label=lyric.cues.some(c=>c.sub)?'双语':'同步'
-  $('lookupType').textContent=label+'歌词 · '+lyric.cues.filter(c=>c.main).length+' 行'
+  lyric=Lyrics.parse(row.source,providers[row.provider]+' #'+row.id.split(':')[1]+' · '+row.title+'.lrc')
+  const label=row.zh?'中译 '+row.zh+' 行 · ':''
+  $('lookupType').textContent=label+'同步歌词 · '+lyric.cues.filter(c=>c.main).length+' 行'
   const fragment=document.createDocumentFragment()
   for(const cue of lyric.cues){
    const el=add(fragment,'div','cue')
@@ -78,7 +79,8 @@
   use.disabled=download.disabled=true;listen.hidden=true
   use.textContent=track.lyrics?'替换工程歌词':'使用歌词'
   download.textContent='下载 LRC'
-  status('只向 LRCLIB 发送歌名和音乐家。')
+  $('lookupFailed').textContent=''
+  status('按歌名和音乐家搜索，优先显示带中文译文的同步歌词。')
  }
  async function search(){
   const token=++requestId
@@ -87,8 +89,9 @@
   if(!title){status('请填写歌名。');$('queryTitle').focus();return}
   $('lookupCount').textContent='正在搜索…'
   try{
-   const rows=await api('searchLyrics',{title,artist,album:track.album,seconds:track.seconds})
+   const {rows,failed}=await api('searchLyrics',{title,artist,album:track.album,seconds:track.seconds,provider:$('lookupProvider').value})
    if(token!==requestId||!dialog.open||track!==current())return
+   $('lookupFailed').textContent=failed.length?failed.join('、')+' 暂不可用':''
    $('lookupCount').textContent='匹配结果 · '+rows.length+' 个版本'
    if(!rows.length){
     add(list,'div','emptyResult','没有可用歌词。试试去掉歌名里的版本说明，或清空音乐家再搜。')
@@ -97,14 +100,14 @@
    for(const row of rows){
     const button=add(list,'button')
     const distance=row.duration?Math.abs(track.seconds-row.duration):null
-    const details=[row.timed?'同步 LRC':'纯文本 TXT']
+    const details=[providers[row.provider],row.zh?'中文双语':row.timed?'同步 LRC':'纯文本 TXT']
     if(row.duration)details.push(clock(Math.round(row.duration)))
     if(row.sameAlbum)details.push('同专辑')
     if(distance!==null)details.push(distance<.05?'时长一致':'差 '+Number(distance.toFixed(1))+' 秒')
     add(button,'small','kind'+(row.timed?'':' plain'),details.join(' · '))
     add(button,'b','',row.title)
-    add(button,'small','',[row.artist,row.album].filter(Boolean).join(' · ')||'LRCLIB #'+row.id)
-    button.title=[row.title,row.artist,row.album,'LRCLIB #'+row.id].filter(Boolean).join('\n')
+    add(button,'small','',[row.artist,row.album].filter(Boolean).join(' · ')||providers[row.provider]+' #'+row.id.split(':')[1])
+    button.title=[row.title,row.artist,row.album,providers[row.provider]+' #'+row.id.split(':')[1]].filter(Boolean).join('\n')
     button.onclick=()=>choose(row,button)
    }
    choose(rows[0],list.firstElementChild)
@@ -127,6 +130,7 @@
   dialog.showModal()
   return search()
  })
+ $('lookupProvider').onchange=()=>search()
  $('lookupForm').onsubmit=e=>{e.preventDefault();search()}
  listen.onclick=()=>audition().catch(e=>{stopListening();status(escError(e))})
  use.onclick=()=>{
@@ -151,4 +155,71 @@
   list.replaceChildren();lines.replaceChildren()
   api('clearSearch').catch(report)
  }
+})()
+
+// Edits are local to this dialog until the user commits. Both imported and
+// online lyrics already share the same absolute, millisecond-based cues.
+;(()=>{
+ const dialog=$('translations'),panel=$('translationRows'),filter=$('onlyClip')
+ const status=$('translationStatus')
+ let song,draft,original,entries
+ function summary(){
+  const n=entries.filter(x=>x.cue.sub.trim()).length
+  status.textContent='已填写 '+n+' / '+entries.length+' 行 · 保留原文和时间戳'
+ }
+ function showRows(){
+  for(const entry of entries)entry.row.hidden=filter.checked&&!entry.inClip
+  panel.scrollTop=0
+ }
+ on('editTranslations',()=>{
+  song=current()
+  if(!song?.lyrics)return
+  if(playing||resumeOnLoad)pause()
+  original=song.lyrics;draft=structuredClone(original)
+  $('translationSong').textContent=song.title+' · '+song.artist
+  entries=[]
+  const start=Math.round(playable(song).bodyStart*1000)-draft.delay
+  const end=start+Math.round(song.duration*1000)
+  const fragment=document.createDocumentFragment()
+  draft.cues.forEach((cue,i)=>{
+   if(!cue.main)return
+   const inClip=cue.ms<end&&(draft.cues[i+1]?.ms??Infinity)>start
+   const row=add(fragment,'div','translationLine')
+   add(row,'time','',(cue.ms<0?'−':'')+Lyrics.timestamp(Math.abs(cue.ms)))
+   add(row,'span','',cue.main)
+   const input=add(row,'input')
+   input.value=cue.sub;input.placeholder='补写中文译文'
+   input.setAttribute('aria-label','中文译文 · '+cue.main)
+   input.oninput=()=>{cue.sub=input.value;summary()}
+   const n=entries.length
+   input.onkeydown=e=>{
+    if(e.isComposing||e.key!=='Enter')return
+    e.preventDefault()
+    if(e.metaKey||e.ctrlKey){$('saveTranslation').click();return}
+    const step=e.shiftKey?-1:1
+    for(let k=n+step;entries[k];k+=step){
+     if(!entries[k].row.hidden){entries[k].input.focus();break}
+    }
+   }
+   entries.push({input,row,cue,inClip})
+  })
+  panel.replaceChildren(fragment)
+  filter.checked=entries.some(x=>x.inClip);filter.disabled=!filter.checked
+  showRows();summary();dialog.showModal()
+ })
+ filter.onchange=showRows
+ $('saveTranslation').onclick=()=>{
+  if(current()!==song||song.lyrics!==original){status.textContent='当前歌词已变化，请关闭后重新编辑。';return}
+  changeLyrics(draft)
+  dialog.close();notify('译文已保存到工程。')
+ }
+ $('exportTranslation').onclick=async()=>{
+  const stem=song.file.startsWith('demo:')?song.title:song.file.split(/[\\/]/).at(-1).replace(/\.[^.]+$/,'')
+  try{
+   const file=await api('saveTranslation',draft,stem)
+   if(file)status.textContent='已另存 '+file+' · 工程尚未更改'
+  }catch(e){status.textContent=escError(e)}
+ }
+ $('cancelTranslation').onclick=()=>dialog.close()
+ dialog.onclose=()=>{if(!dialog.open){panel.replaceChildren();entries=original=draft=song=null}}
 })()

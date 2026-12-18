@@ -506,7 +506,7 @@ function scheduleLookup(autoplay=false){
   hint.textContent='正在匹配…'
   try{
    const {title,artist,album,seconds}=s
-   const rows=await api('searchLyrics',{title,artist,album,seconds})
+   const {rows}=await api('searchLyrics',{title,artist,album,seconds})
    if(lookupGeneration===version&&current()===s&&!s.lyrics)
     hint.textContent=rows.length?'找到 '+rows.length+' 个版本，点「在线匹配」查看':'未匹配到歌词，可修改搜索词'
   }catch(e){
@@ -523,7 +523,7 @@ function refreshLyrics(){
  $('lyricHint').hidden=$('autoLookupLabel').hidden=!!l
  if(!l)return
  $('showLyrics').checked=!l.hidden
- const kind=l.cues.some(c=>c.sub)?'双语':'单语'
+ const kind=Lyrics.chineseLines(l)?'含中文译文':l.cues.some(c=>c.sub)?'双语':'单语'
  const status=!l.hidden&&!active?.lyrics?' · 片段内无歌词':''
  $('lyricName').textContent=kind+' · '+l.name+status
  $('lyricName').title=l.name
@@ -851,10 +851,16 @@ async function checkStudio(){
  assert(clip.audio.data[0].length===26*48000&&active.lyrics.cues[1].ms===900,'片头偏移未应用')
  const originalLyrics=current().lyrics
  $('lyricSearch').click()
- await until(()=>$('lookupList').children.length===3,'在线歌词候选未载入')
+ await until(()=>$('lookupList').children.length===6,'在线歌词候选未载入')
  assert($('lookupForm').querySelector('input').value===current().title&&$('queryArtist').value===current().artist,'搜索词未自动填充')
  assert($('lookupList').firstElementChild.textContent.includes('同专辑')&&!$('useLyrics').disabled,'候选排序或同步歌词状态异常')
+ assert($('lookupList').firstElementChild.textContent.includes('中文双语')&&!$('lookupFailed').textContent,'中文译文未优先显示')
+ await new Promise(r=>setTimeout(r,200))
  await api('qaScreen','lookup')
+ $('lookupProvider').value='qq';$('lookupProvider').dispatchEvent(new Event('change'))
+ await until(()=>$('lookupList').children.length===1&&$('lookupLines').textContent.includes('漫步在岸边'),'单一来源筛选失败')
+ $('lookupProvider').value='all';$('lookupProvider').dispatchEvent(new Event('change'))
+ await until(()=>$('lookupList').children.length===6,'切回全部来源失败')
  $('listenLyrics').click()
  await until(()=>$('listenLyrics').textContent==='停止试听'&&$('lookupLines').querySelector('.now'),'选段试听未开始')
  assert($('lookupLines').querySelector('.now').textContent.includes('沿着水岸走'),'试听未按正片起点定位')
@@ -867,14 +873,33 @@ async function checkStudio(){
  await until(()=>$('lookupStatus').textContent.includes('download.lrc'),'LRC 保存失败')
  assert(current().lyrics===originalLyrics,'下载覆盖了原歌词')
  $('useLyrics').click()
- await until(()=>!$('lookup').open&&current().lyrics.name.includes('LRCLIB #1'),'同步歌词未写入工程')
+ await until(()=>!$('lookup').open&&current().lyrics.name.includes('网易云音乐 #1'),'同步歌词未写入工程')
  assert(active.lyrics.cues[0].ms===0,'候选歌词时间错位')
+ const beforeEdits=current().lyrics
+ $('editTranslations').click()
+ await until(()=>$('translations').open,'译文编辑器未打开')
+ const visible=()=>[...$('translationRows').querySelectorAll('.translationLine:not([hidden]) input')]
+ assert(visible().length===6&&visible()[0].value==='沿着水岸走','正片译文筛选异常')
+ const edit=(n,v)=>{const field=visible()[n];field.value=v;field.dispatchEvent(new Event('input'))}
+ edit(0,'沿着河岸慢慢走');edit(3,'给窗边留一盏灯')
+ assert(current().lyrics.cues[1].sub==='沿着水岸走','编辑草稿覆盖原歌词')
+ await new Promise(r=>setTimeout(r,200))
+ await api('qaScreen','translations')
+ $('onlyClip').click();assert(visible().length===8,'完整歌词显示异常')
+ $('exportTranslation').click()
+ await until(()=>$('translationStatus').textContent.includes('已另存'),'双语 LRC 导出失败')
+ $('saveTranslation').click()
+ assert(active.lyrics.cues[0].sub==='沿着河岸慢慢走'&&active.lyrics.cues[3].sub==='给窗边留一盏灯','译文未更新')
+ assert(beforeEdits.cues.every((c,i)=>c.ms===current().lyrics.cues[i].ms&&c.main===current().lyrics.cues[i].main),'修改译文影响原文或时间')
+ await until(()=>$('translationRows').children.length===0,'关闭编辑器未清理')
+ $('editTranslations').click();await until(()=>$('translations').open,'译文编辑器重开失败');edit(0,'放弃这次修改');$('cancelTranslation').click()
+ assert(current().lyrics.cues[1].sub==='沿着河岸慢慢走','取消未还原译文')
  await api('qaSave',project)
- assert((await api('qaOpen')).tracks[0].lyrics.name===current().lyrics.name,'未能离线读取已选歌词')
+ assert((await api('qaOpen')).tracks[0].lyrics.cues[4].sub==='给窗边留一盏灯','未能离线读取已选歌词')
  changeLyrics(originalLyrics)
  $('autoLookup').click()
  changeLyrics(null)
- await until(()=>$('lyricHint').textContent.includes('找到 3 个版本'),'缺歌词时自动查询失败')
+ await until(()=>$('lyricHint').textContent.includes('找到 6 个版本'),'缺歌词时自动查询失败')
  assert(!current().lyrics,'自动查询覆盖了本地选择')
  $('autoLookup').click();changeLyrics(originalLyrics)
  console.log('Checked search, automatic matching, timed audition, plain text, downloads and project persistence')

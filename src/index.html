@@ -55,12 +55,12 @@
    </div>
    <div class="row trim"><span id="startLabel">起点</span><button id="less" title="提前 0.1 秒">−</button><input id="start" aria-label="片段起点，分秒或秒数"><button id="more" title="推后 0.1 秒">＋</button><button id="mark" title="将当前听到的位置设为新起点">从此处开始</button><span class="weak" id="whole"></span><div class="space"></div><span>正片时长</span><input type="range" id="duration" aria-label="片段时长，15 至 60 秒" min="15" max="60" step="0.1"><label class="row seconds"><input id="length" inputmode="decimal" aria-label="正片时长（秒）" title="输入秒数或用上下键微调 0.1 秒">秒</label></div>
    <div class="row lyricRow">
-    <h2>歌词</h2><button id="lyricFile">导入 LRC</button><button id="lyricSearch" title="用歌名和音乐家向 LRCLIB 查询歌词">在线匹配</button>
-    <label id="autoLookupLabel" class="check" title="本次运行中，选中缺歌词的曲目后将歌名和音乐家发给 LRCLIB"><input type="checkbox" id="autoLookup">缺歌词时自动查询 LRCLIB</label>
+    <h2>歌词</h2><button id="lyricFile">导入 LRC</button><button id="lyricSearch" title="查询网易云音乐、QQ 音乐、酷狗音乐和 LRCLIB">在线匹配</button>
+    <label id="autoLookupLabel" class="check" title="本次运行中，选中缺歌词的曲目后将歌名和音乐家发给四个歌词来源"><input type="checkbox" id="autoLookup">缺歌词时自动查询四个来源</label>
     <span id="lyricHint">也可拖入 LRC 文件</span>
     <div id="lyricTools" class="row" hidden>
      <label class="check"><input type="checkbox" id="showLyrics">显示</label>
-     <span id="lyricName"></span>
+     <span id="lyricName"></span><button id="editTranslations">编辑译文</button>
      <span>偏移</span><button id="earlier" title="提前 0.1 秒">−</button>
      <input id="lyricDelay" aria-label="歌词偏移秒数，负值提前，正值推后" inputmode="decimal">
      <span>秒</span><button id="later" title="推后 0.1 秒">＋</button>
@@ -84,18 +84,25 @@
 </main>
 <div id="notice" role="status" hidden></div>
 <dialog id="lookup" aria-labelledby="lookupTitle">
- <div class="row"><h2 id="lookupTitle">在线匹配歌词</h2><span class="provider">LRCLIB</span><div class="space"></div><button id="lookupClose" aria-label="关闭">×</button></div>
+ <div class="row"><h2 id="lookupTitle">在线匹配歌词</h2><span class="provider">优先匹配中文译文</span><div class="space"></div><button id="lookupClose" aria-label="关闭">×</button></div>
  <form id="lookupForm">
   <label>歌名<input id="queryTitle" maxlength="240" required></label>
   <label>音乐家<input id="queryArtist" maxlength="240" placeholder="可留空"></label>
+  <label>歌词来源<select id="lookupProvider"><option value="all">全部来源</option><option value="ne">网易云音乐</option><option value="qq">QQ 音乐</option><option value="kg">酷狗音乐</option><option value="lr">LRCLIB</option></select></label>
   <button class="cta" id="lookupSubmit">搜索</button>
  </form>
- <div id="lookupSource"></div>
+ <div class="row lookupSummary"><div id="lookupSource"></div><div class="space"></div><span id="lookupFailed"></span></div>
  <div id="lookupPanels">
   <section><div class="lookupBar" id="lookupCount">匹配结果</div><div id="lookupList"></div></section>
   <section><div class="lookupBar"><span id="lookupType">歌词预览</span><div class="space"></div><button id="listenLyrics" hidden>试听选段</button></div><div id="lookupLines"></div></section>
  </div>
  <div id="lookupActions" class="row"><span id="lookupStatus" role="status"></span><div class="space"></div><button id="downloadLyrics" disabled>下载 LRC</button><button class="cta" id="useLyrics" disabled>使用歌词</button></div>
+</dialog>
+<dialog id="translations" aria-labelledby="translationTitle">
+ <div class="row"><h2 id="translationTitle">编辑中文译文</h2><span id="translationSong"></span><div class="space"></div><label class="check"><input type="checkbox" id="onlyClip">只看正片</label></div>
+ <div class="translateHeader"><span>原曲时间</span><span>原文</span><span>中文译文</span></div>
+ <div id="translationRows"></div>
+ <div class="row translateFoot"><span id="translationStatus" role="status"></span><div class="space"></div><button id="exportTranslation">另存 LRC</button><button id="cancelTranslation">取消</button><button class="cta" id="saveTranslation">保存到工程</button></div>
 </dialog>
 <dialog id="tagDialog" aria-labelledby="tagHeading">
  <form id="tagForm">

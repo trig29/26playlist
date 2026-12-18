@@ -4,7 +4,7 @@ const media=require('./media.cjs')
 const Lyrics=require('./lyrics.js')
 const qa=!app.isPackaged&&process.argv.includes('--verify')
 const LRCLIB=require('./lrclib.cjs')
-const online=LRCLIB.client(qa?require('../Tests/lookup-fixture.cjs'):undefined)
+const online=require('./providers.cjs').client(qa?require('../Tests/lookup-fixture.cjs'):undefined)
 let candidates=[],searchVersion=0
 const showcase=qa&&process.argv.includes('--showcase')
 const fractional=qa&&process.argv.includes('--fractional')
@@ -57,27 +57,35 @@ function readProject(file){
   }
   return p
 }
+async function saveLyricFile(record,stem){
+  const name=LRCLIB.filename(stem,record.timed)
+  const ext=record.timed?'lrc':'txt'
+  const file=qa?path.join(app.getPath('userData'),'download.'+ext):
+    (await dialog.showSaveDialog(win,{title:'保存歌词',defaultPath:name,filters:[{name:record.timed?'同步歌词':'纯文本歌词',extensions:[ext]}]})).filePath
+  if(!file)return null
+  if(path.extname(file).toLowerCase()!=='.'+ext)throw Error('请使用 .'+ext+' 扩展名保存。')
+  await sync.promises.writeFile(file,record.source,'utf8')
+  return path.basename(file)
+}
 const api={
   searchLyrics:async query=>{
     const version=++searchVersion
     candidates=[]
-    const rows=await online.search(query)
-    if(version!==searchVersion)return []
-    candidates=rows
-    return rows
+    const result=await online.search(query)
+    if(version!==searchVersion)return {rows:[],failed:[]}
+    candidates=result.rows
+    return result
   },
   clearSearch:()=>{searchVersion++;online.cancel();candidates=[]},
   downloadLyrics:async(id,stem)=>{
     const record=candidates.find(row=>row.id===id)
     if(!record)throw Error('搜索结果已更新，请重新选择。')
-    const name=LRCLIB.filename(stem,record.timed)
-    const ext=record.timed?'lrc':'txt'
-    const file=qa?path.join(app.getPath('userData'),'download.'+ext):
-      (await dialog.showSaveDialog(win,{title:'保存歌词',defaultPath:name,filters:[{name:record.timed?'同步歌词':'纯文本歌词',extensions:[ext]}]})).filePath
-    if(!file)return null
-    if(path.extname(file).toLowerCase()!=='.'+ext)throw Error('请使用 .'+ext+' 扩展名保存。')
-    await sync.promises.writeFile(file,record.source,'utf8')
-    return path.basename(file)
+    return saveLyricFile(record,stem)
+  },
+  saveTranslation:(lyric,stem)=>{
+    const source=Lyrics.serialize(lyric)
+    if(Buffer.byteLength(source)>2*1024*1024)throw Error('歌词文件不能超过 2 MB。')
+    return saveLyricFile({timed:true,source},stem)
   },
   readLyrics:media.readLyrics,demos:media.demos,inspect:media.inspect,cover:media.cover,waveform:media.waveform,clip:media.clip,select,
   draft:()=>sync.existsSync(draft())?readProject(draft()):null,

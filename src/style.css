@@ -112,3 +112,26 @@ dialog{width:450px;color:var(--white);background:#1c2427;border:1px solid #45505
 #lookupActions button{flex-shrink:0}
 #lookupList .emptyResult{padding:14px;color:var(--soft);line-height:1.8}
 @media(max-width:1200px){.lyricRow{flex-wrap:wrap}.lyricRow h2,.lyricRow button{flex-shrink:0}#lyricTools{flex:1 1 435px}}
+#lookupForm{grid-template-columns:1.25fr 1fr 135px auto}
+#lookupProvider{display:block;width:100%;margin-top:5px;height:36px;padding:0 9px;border:1px solid #353d40;border-radius:7px;background:#101517;color:var(--white);font:14px -apple-system,sans-serif}
+.lookupSummary{margin-bottom:14px}
+#lookupSource{margin:0}
+#lookupFailed{color:#f2c291;font-size:12px;flex-shrink:0}
+#lookupList .kind{white-space:normal}
+#editTranslations{color:var(--accent)}
+#translations{width:min(920px,94vw);padding:22px}
+#translationTitle{font-size:18px;flex-shrink:0}
+#translationSong,#translationStatus{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px;color:var(--soft)}
+#translationSong{max-width:55%}
+#translations .check{flex-shrink:0}
+.translateHeader,.translationLine{display:grid;align-items:center;grid-template-columns:80px minmax(0,1fr) minmax(0,1.12fr);gap:15px;padding:11px 14px}
+.translateHeader{margin-top:18px;background:#252f33;color:#b4c3c5;font-size:12px;border-radius:10px 10px 0 0}
+#translationRows{background:#141a1d;height:clamp(230px,52vh,500px);overflow:auto;overscroll-behavior:contain;border-radius:0 0 10px 10px}
+.translationLine{border-top:1px solid #283135}
+.translationLine:focus-within{background:#20342f}
+.translationLine time{color:var(--accent);font-size:12px;font-variant-numeric:tabular-nums}
+.translationLine span{overflow-wrap:anywhere;user-select:text}
+.translationLine input{font-size:14px}
+.translateFoot{margin-top:18px}
+.translateFoot button{flex-shrink:0}
+@media(max-width:1200px){#lyricTools{flex-basis:525px}}
