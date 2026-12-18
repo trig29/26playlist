@@ -53,6 +53,9 @@ function readProject(file){
     if(s.art&&!/^data:image\/(jpeg|svg\+xml);base64,/.test(s.art))throw Error('内嵌封面格式错误')
     if(s.note.length>10000)throw Error('乐评内容异常')
     if(s.lyrics!=null)Lyrics.validate(s.lyrics)
+    const review=s.lyricReview
+    if(review!=null&&(typeof review.checked!=='boolean'||typeof review.state!=='string'||
+       !Array.isArray(review.failed)||!review.failed.every(label=>typeof label==='string')))delete s.lyricReview
     media.validate(s)
   }
   return p

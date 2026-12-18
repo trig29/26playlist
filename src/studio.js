@@ -10,7 +10,7 @@ const empty=()=>({version:1,title:new Date().getFullYear()+' 年度歌单',autho
 let project=empty(),selected='',active=null,clip=null,peaks=null,art=null,loadVersion=0,position=0
 let playing=false,audioCtx,node,anchor=0,loop=false,draftTimer,noticeTimer,prepareTimer,dragId,exporting=false,cancelled=false,dirty=false
 let artVersion=0,waveDrag=null,sourceKey='',resumeOnLoad=false,animationId=0
-let previous=null,upcoming=null
+let previous=null,upcoming=null,playOnce=false
 let introWall=null,wallRequest=null
 async function prepareWall(){
  const tracks=included()
@@ -76,7 +76,9 @@ async function replace(p,keep=false){
 function add(parent,tag,className,txt){
  const el=document.createElement(tag);el.className=className;el.textContent=txt||'';parent.append(el);return el
 }
+const batch=setupLyricBatch()
 function queue(){
+ batch.refresh()
  if(playing){
   const nextTrack=following()
   if(upcoming?.key!==(nextTrack?key(nextTrack):undefined))prefetch()
@@ -284,7 +286,7 @@ function following(){
 async function prefetch(){
  cancelUpcoming()
  const s=following()
- if(!playing||!s||s.missing)return
+ if(playOnce||!playing||!s||s.missing)return
  const pending=upcoming={key:key(s),when:anchor+current().duration}
  try{
   if(loop){
@@ -315,10 +317,11 @@ function stop(){
  cancelUpcoming()
  cancelAnimationFrame(animationId)
  if(node){node.onended=null;try{node.stop()}catch{}node.disconnect();node=null}
- playing=false;resumeOnLoad=false
+ if(playOnce)$('reviewPlay').textContent='试听正片'
+ playing=false;resumeOnLoad=false;playOnce=false
 }
 function pause(){position=readTime();stop();paint()}
-async function play(){
+async function play(once=false){
  const s=current()
  if(!s||s.missing)return
  if(!clip||clip.key!==key(s)){resumeOnLoad=true;return}
@@ -331,8 +334,11 @@ async function play(){
  const part=playable(s)
  if(position>=finishAt()-.001){position=loop?0:-part.head;previous=null}
  if(loop&&position<0)position=0
- node=createSource(clip);node.onended=advance
- anchor=audioCtx.currentTime-position;node.start(0,part.head+position,finishAt()-position);playing=true;animate();prefetch()
+ playOnce=once
+ if(once)$('reviewPlay').textContent='暂停试听'
+ node=createSource(clip)
+ node.onended=once?()=>{stop();position=s.duration;paint()}:advance
+ anchor=audioCtx.currentTime-position;node.start(0,part.head+position,(once?s.duration:finishAt())-position);playing=true;animate();prefetch()
 }
 function toggle(){
  if(playing)return pause()
@@ -502,7 +508,7 @@ function scheduleLookup(autoplay=false){
  hint.textContent='也可拖入 LRC 文件'
  if(autoplay||!$('autoLookup').checked||!s||s.lyrics||s.missing||!s.title.trim())return
  lookupTimer=setTimeout(async()=>{
-  if(s!==current()||s.lyrics||playing||exporting||$('lookup').open)return
+  if(s!==current()||s.lyrics||playing||exporting||$('lookup').open||$('batch').open)return
   hint.textContent='正在匹配…'
   try{
    const {title,artist,album,seconds}=s
@@ -516,6 +522,7 @@ function scheduleLookup(autoplay=false){
 }
 for(const id of ['autoLookup','song','artist'])$(id).onchange=()=>scheduleLookup()
 function refreshLyrics(){
+ batch.refresh()
  const s=current(),l=s?.lyrics
  if(!s)return
  $('lyricFile').textContent=l?'更换 LRC':'导入 LRC'
@@ -532,7 +539,7 @@ function refreshLyrics(){
 function changeLyrics(l){
  const s=current()
  if(!s)return
- s.lyrics=l;changed();rebuild();scheduleLookup()
+ s.lyrics=l;batch.edited(s);changed();rebuild();scheduleLookup()
 }
 async function importLyrics(file,s=current()){
  if(!file)return
@@ -540,7 +547,7 @@ async function importLyrics(file,s=current()){
  const lyric=await api('readLyrics',file)
  if(!project.tracks.includes(s))return
  if(s===current())changeLyrics(lyric)
- else{s.lyrics=lyric;changed()}
+ else{s.lyrics=lyric;batch.edited(s);changed()}
 }
 function adjustLyrics(ms){
  const l=current()?.lyrics
@@ -573,6 +580,7 @@ on('relink',async()=>{
  const [file]=await api('select','one');if(!file)return
  const info=await api('inspect',file),s=current()
  if(!s.lyrics)s.lyrics=info.lyrics
+ batch.edited(s)
  Object.assign(s,{file,seconds:info.seconds,missing:false});s.duration=Math.min(s.duration,Timeline.floorStep(s.seconds))
  s.start=Math.min(s.start,Timeline.floorStep(s.seconds-s.duration));if(!s.art)s.art=info.art
  changed();await select(s.id)
@@ -903,6 +911,57 @@ async function checkStudio(){
  assert(!current().lyrics,'自动查询覆盖了本地选择')
  $('autoLookup').click();changeLyrics(originalLyrics)
  console.log('Checked search, automatic matching, timed audition, plain text, downloads and project persistence')
+ // Isolate the batch test from later timeline and export checks.
+ const beforeBatch=structuredClone(project)
+ const [ferry,hiddenSong,unselected,uncertain]=project.tracks
+ hiddenSong.lyrics.hidden=true
+ const keepLyrics=hiddenSong.lyrics
+ unselected.enabled=false
+ uncertain.title='Midnight Ferry';uncertain.lyrics=null
+ changeLyrics(null)
+ assert($('batchStart').textContent.includes('3 首'),'待匹配数错误')
+ $('batchStart').click()
+ await until(()=>ferry.lyrics&&$('batchProgress').value===1,'第一首未匹配')
+ $('batchClose').click()
+ await until(()=>$('batchHeading').textContent.includes('已停止'),'停止批量匹配失败')
+ assert(!unselected.lyricReview&&!uncertain.lyricReview,'停止后仍写入结果')
+ const firstMatch=ferry.lyrics
+ assert(firstMatch.name.includes('网易云音乐')&&active.lyrics.cues[0].sub==='沿着水岸走','未优先采用中译或未刷新预览')
+ $('batchClose').click()
+ await until(()=>!$('batch').open,'无法关闭结果')
+ $('batchStart').click()
+ await until(()=>$('batchHeading').textContent.includes('匹配完成'),'继续匹配失败')
+ assert(firstMatch===ferry.lyrics&&hiddenSong.lyrics===keepLyrics&&!hiddenSong.lyricReview,'覆盖已有歌词')
+ assert(unselected.lyrics?.name.includes('LRCLIB')&&!uncertain.lyrics&&uncertain.lyricReview.state==='uncertain','单语回退或版本过滤错误')
+ assert($('batchRows').children.length===3&&!$('batchCheck').hidden,'缺少待核对记录')
+ await new Promise(r=>setTimeout(r,200))
+ await api('qaScreen','batch')
+ $('batchCheck').click()
+ await until(()=>!$('reviewStrip').hidden&&!$('reviewPlay').disabled,'未进入核对')
+ $('reviewPlay').click()
+ await until(()=>playing&&playOnce&&!upcoming&&position>0,'核对试听未限定正片')
+ await until(()=>position>2,'正片试听未推进')
+ await api('qaScreen','review')
+ $('reviewPlay').click()
+ await until(()=>!playing&&!playOnce,'未暂停正片试听')
+ $('reviewNext').click()
+ await until(()=>current()===unselected&&!playing&&clip,'未切换到待核对曲目')
+ $('editTranslations').click()
+ await until(()=>$('translations').open,'核对时无法编辑译文')
+ edit(0,'手动补译');$('saveTranslation').click()
+ await api('qaSave',project)
+ await replace(await api('qaOpen'),true)
+ assert(current().lyricReview.checked&&project.tracks[2].lyrics.cues[0].sub==='手动补译'&&$('batchReview').textContent.includes('2'),'核对进度或译文未保存')
+ $('batchReview').click()
+ await until(()=>$('batch').open,'未恢复核对列表')
+ $('batchCheck').click()
+ await until(()=>current()===project.tracks[2]&&clip,'未从待核对曲目继续')
+ $('reviewNext').click()
+ await until(()=>current()===project.tracks[3]&&clip,'无法核对没匹配到的曲目')
+ $('reviewNext').click()
+ await until(()=>$('reviewStrip').hidden&&$('batchReview').textContent==='核对记录','核对未结束')
+ await replace(beforeBatch,true)
+ console.log('Checked batch selection, stop/retry, manual corrections and saved review progress')
  const dragWave=async(id,delta)=>{
   const s=current(),r=$('wave').getBoundingClientRect()
   const box=$(id).getBoundingClientRect()

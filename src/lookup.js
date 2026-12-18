@@ -1,6 +1,6 @@
 'use strict'
 ;(()=>{
- const providers={ne:'网易云音乐',qq:'QQ 音乐',kg:'酷狗音乐',lr:'LRCLIB'}
+ const {providers}=LyricMatch
  const dialog=$('lookup'),list=$('lookupList'),lines=$('lookupLines')
  const use=$('useLyrics'),download=$('downloadLyrics'),listen=$('listenLyrics')
  let track,choice,lyric,requestId=0,sound,frame,highlight,listenId=0
@@ -56,7 +56,7 @@
    status('纯文本可下载，无法同步到视频。')
    return
   }
-  lyric=Lyrics.parse(row.source,providers[row.provider]+' #'+row.id.split(':')[1]+' · '+row.title+'.lrc')
+  lyric=LyricMatch.parse(row)
   const label=row.zh?'中译 '+row.zh+' 行 · ':''
   $('lookupType').textContent=label+'同步歌词 · '+lyric.cues.filter(c=>c.main).length+' 行'
   const fragment=document.createDocumentFragment()
