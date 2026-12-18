@@ -2,41 +2,6 @@
 const TAU=Math.PI*2, controls={speed:1.25,pulse:1}
 const pad=n=>String(n).padStart(2,'0'),clock=s=>Math.floor(s/60)+':'+pad(Math.floor(s%60))
 const clamp=(n,a,b)=>Math.max(a,Math.min(n,b)),chars=t=>Array.from(t)
-const N=4096,B=88,re=new Float64Array(N),im=new Float64Array(N),rev=new Uint16Array(N),hann=new Float32Array(N),cs=new Float64Array(N/2),sn=new Float64Array(N/2),bands=new Float32Array(B)
-for(let j=0;j<N;j++){
- rev[j]=(rev[j>>1]>>1)|((j&1)*(N>>1))
- hann[j]=.5-.5*Math.cos(TAU*j/(N-1))
- if(j<N/2){cs[j]=Math.cos(TAU*j/N);sn[j]=-Math.sin(TAU*j/N)}
-}
-function spectrum(a,t,duration){
- const len=a.data[0].length,max=Math.floor(duration*a.rate),center=clamp(Math.floor(t*a.rate),N/2,max-N/2)
- bands.fill(0)
- for(const channel of a.data){
-  im.fill(0)
-  for(let j=0;j<N;j++){
-   const p=center+j-N/2
-   re[rev[j]]=p<0||p>=max?0:(channel[a.loop?p%len:p]||0)*hann[j]
-  }
-  for(let block=2;block<=N;block*=2){
-   const half=block/2,step=N/block
-   for(let p=0;p<N;p+=block)for(let j=0;j<half;j++){
-    const l=p+j,r=l+half,k=j*step,ar=re[r]*cs[k]-im[r]*sn[k],ai=re[r]*sn[k]+im[r]*cs[k]
-    re[r]=re[l]-ar;im[r]=im[l]-ai;re[l]+=ar;im[l]+=ai
-   }
-  }
-  const bound=Math.min(a.rate*.47,15500)
-  for(let j=0;j<B;j++){
-   const lo=Math.max(1,Math.floor(35*(bound/35)**(j/B)*N/a.rate)),hi=Math.max(lo+1,Math.ceil(35*(bound/35)**((j+1)/B)*N/a.rate))
-   let power=0
-   for(let n=lo;n<hi;n++)power=Math.max(power,re[n]*re[n]+im[n]*im[n])
-   bands[j]+=power/a.data.length
-  }
- }
- for(let j=0;j<B;j++){
-  const db=10*Math.log10(1e-12+bands[j]*16/(N*N))
-  bands[j]=clamp((db+78+10*j/B)/72,0,1)
- }
-}
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16))
 const hex=a=>"#"+a.map(v=>clamp(Math.round(v),0,255).toString(16).padStart(2,"0")).join("")
 const mix=(a,b,t)=>a.map((x,i)=>x*(1-t)+b[i]*t)
@@ -165,74 +130,135 @@ function controlsLayer(g,accent){
  for(let i=60;i>32;i-=4){g.beginPath();g.arc(284,960,i,0,TAU);g.strokeStyle=i===60?'#ffffff75':'#ffffff23';g.lineWidth=1.6;g.stroke()}
  circle(g,284,960,34,accent)
 }
-function frameLayer(s,project,art,pages,accent,idx,total){
+function badgeInk(color){
+ const lum=rgb(color).reduce((v,c,i)=>v+[.2126,.7152,.0722][i]*(c<=10?c/3294.6:((c/255+.055)/1.055)**2.4),0)
+ return lum>.18?'#091016':'#ffffff'
+}
+function badge(g,tag,x,y,large){
+ const size=large?25:22,h=large?46:39,px=large?19:14
+ font(g,size,600)
+ const w=Math.min(large?376:278,Math.ceil(g.measureText(tag.text).width)+2*px)
+ if(x!=null){
+  g.fillStyle=tag.color;g.beginPath();g.roundRect(x,y-h/2,w,h,11);g.fill()
+  text(g,tag.text,x+px,y+1,size,badgeInk(tag.color),600,w-2*px)
+ }
+ return w
+}
+function coverLayer(art){
  const layer=canvas(1920,1080),g=layer.getContext('2d')
  const shade=g.createLinearGradient(0,0,0,1080)
  shade.addColorStop(0,'#050d182c');shade.addColorStop(.35,'#050d1809');shade.addColorStop(1,'#07132486')
  g.fillStyle=shade;g.fillRect(0,0,1920,1080)
  const veil=g.createLinearGradient(300,0,1480,0);veil.addColorStop(0,'#09142300');veil.addColorStop(1,'#06121d48')
  g.fillStyle=veil;g.fillRect(0,0,1920,1080)
- // Static five-stroke mark, deliberately independent of the audio analyser.
+ g.save();g.shadowBlur=60;g.shadowOffsetY=24;g.shadowColor='#020b165e';g.fillStyle='#081419'
+ g.beginPath();g.roundRect(104,205,616,616,19);g.fill();g.clip();g.drawImage(art,104,205,616,616);g.restore()
+ g.beginPath();g.roundRect(104,205,616,616,19);g.strokeStyle='#ffffff24';g.lineWidth=2;g.stroke()
+ return layer
+}
+function frameLayer(s,project,accent,idx,total){
+ const layer=canvas(1920,1080),g=layer.getContext('2d')
  ;[18,36,48,29,14].forEach((h,i)=>line(g,107+i*14,88-h/2,107+i*14,88+h/2,accent,8))
  text(g,project.title||'年度歌单',193,88,34,'#fffaf3',600,840)
  if(project.author)text(g,project.author,1070,88,26,'#ffffffbd',500,480)
  text(g,pad(idx+1),1662,88,38,accent,600,64);text(g,'/',1738,88,28,'#ffffff80')
  text(g,pad(total),1770,88,32,'#ffffffd9',500,65)
- g.save();g.shadowBlur=60;g.shadowOffsetY=24;g.shadowColor='#020b165e';g.fillStyle='#081419'
- g.beginPath();g.roundRect(104,205,616,616,19);g.fill();g.clip();g.drawImage(art,104,205,616,616);g.restore()
- g.beginPath();g.roundRect(104,205,616,616,19);g.strokeStyle='#ffffff24';g.lineWidth=2;g.stroke()
- const x=818
- text(g,s.title||'未命名曲目',x,229,84,'#fffaf3',650,995)
- text(g,s.artist||'未知音乐家',x,328,44,accent,500,995)
- const fields=[['专辑',s.album],['发行日期',s.date],['音乐风格',s.genre]].filter(v=>v[1])
- const fieldWidth=996/Math.max(fields.length,1)
- fields.forEach(([label,value],i)=>{
-  const col=x+fieldWidth*i
-  if(i)line(g,col-28,394,col-28,478,'#ffffff40',1.4)
-  text(g,label,col,408,26,'#e4ecf1c7',500)
-  font(g,36,500)
-  const rows=lines(g,value,fieldWidth-52)
-  if(rows.length===1)text(g,value,col,461,36,'#fffaf3',500,fieldWidth-50)
-  else{
-   const mid=Math.ceil(chars(value).length/2)
-   text(g,chars(value).slice(0,mid).join(''),col,446,26,'#fffaf3',500,fieldWidth-45)
-   text(g,chars(value).slice(mid).join(''),col,477,26,'#fffaf3',500,fieldWidth-45)
-  }
- })
- line(g,x,525,1814-(pages.length>1?pages.length*47+16:0),525,'#ffffff50',1.6)
  controlsLayer(g,accent)
  text(g,clock(s.duration),1734,960,32,'#ffffffd4',500)
  return layer
 }
+function infoLayer(s,pages,accent){
+ const layer=canvas(1920,1080),g=layer.getContext('2d'),x=818
+ const title=s.title||'未命名曲目',tag=s.titleTag,albumTag=s.albumTag
+ const maxTitle=996-(tag?badge(g,tag,null,0,true)+26:0)
+ font(g,84,650)
+ const titleWidth=Math.min(maxTitle,g.measureText(title).width)
+ text(g,title,x,229,84,'#fffaf3',650,maxTitle)
+ if(tag)badge(g,tag,x+titleWidth+26,230,true)
+ text(g,s.artist||'未知音乐家',x,328,44,accent,500,622)
+ const fields=[['专辑',s.album||(albumTag?'未填写专辑':'')],['发行日期',s.date],['音乐风格',s.genre]].filter(v=>v[1])
+ const tagW=albumTag?badge(g,albumTag,null,0,false)+16:0
+ const others=fields.length-1
+ font(g,36,500)
+ const albumWidth=albumTag?Math.min(996-others*244,Math.max(996/fields.length,Math.min(360,g.measureText(fields[0][1]).width)+tagW+44)):0
+ const fieldWidth=albumTag?(996-albumWidth)/Math.max(1,others):996/Math.max(fields.length,1)
+ let col=x
+ fields.forEach(([label,value],i)=>{
+  const tagged=i===0&&albumTag
+  const span=tagged?albumWidth:fieldWidth
+  const available=span-(i===others?0:44)-(tagged?tagW:0)
+  if(i)line(g,col-22,394,col-22,478,'#ffffff40',1.4)
+  text(g,label,col,408,26,'#e4ecf1c7',500)
+  font(g,36,500)
+  const width=g.measureText(value).width
+  if(width<=available)text(g,value,col,461,36,'#fffaf3',500,available)
+  else{
+   const mid=Math.ceil(chars(value).length/2)
+   text(g,chars(value).slice(0,mid).join(''),col,446,26,'#fffaf3',500,available)
+   text(g,chars(value).slice(mid).join(''),col,477,26,'#fffaf3',500,available)
+  }
+  if(tagged)badge(g,albumTag,col+Math.min(width,available)+16,461,false)
+  col+=span
+ })
+ line(g,x,525,1814-(pages.length>1?pages.length*47+16:0),525,'#ffffff50',1.6)
+ return layer
+}
+function ease(n){n=clamp(n,0,1);return n*n*(3-2*n)}
 function scene(s,project,art,audio,idx,total){
  const small=canvas(192,108),bg=small.getContext('2d'),temp=canvas(1,1).getContext('2d')
  const pages=pagesFor(temp,s.note,s.duration),palette=sampleCover(art),accent=palette[3]
  const skin={palette,seed:chars(s.id).reduce((a,x)=>a+x.charCodeAt(0),0)%100}
- const layer=frameLayer(s,project,art,pages,accent,idx,total)
- function draw(c,t,playing){
-  const g=c.getContext('2d',{alpha:false}),f=t/s.duration
+ const cover=coverLayer(art),layer=frameLayer(s,project,accent,idx,total),info=infoLayer(s,pages,accent)
+ const spectrum=audio?makeSpectrum(audio):null
+ function base(g,t){
+  background({bg},t,skin);g.drawImage(small,0,0,1920,1080);g.drawImage(cover,0,0)
+ }
+ // Keep only the outgoing artwork and gradient, never the old track's PCM.
+ function endpoint(){
+  const end=canvas(1920,1080)
+  base(end.getContext('2d'),s.duration)
+  return end
+ }
+ function draw(c,t,playing,previous=null){
+  const g=c.getContext('2d',{alpha:false}),f=clamp(t/s.duration,0,1)
   g.setTransform(c.width/1920,0,0,c.height/1080,0,0)
-  background({bg},t,skin);g.drawImage(small,0,0,1920,1080);g.drawImage(layer,0,0)
+  base(g,t)
+  if(playing&&t<.4){
+   g.globalAlpha=1-ease(t/.4)
+   if(previous)g.drawImage(previous,0,0)
+   else{g.fillStyle=palette[0];g.fillRect(0,0,1920,1080)}
+   g.globalAlpha=1
+  }
+  g.drawImage(layer,0,0)
   let i=pages.findIndex(p=>p.end>t);if(i<0)i=pages.length-1
-  const p=pages[i]
+  const p=pages[i],out=playing?ease((s.duration-t)/.4):1
+  const alpha=playing?ease((t-.4)/.65)*out:1
+  g.save()
+  g.globalAlpha=alpha;g.translate(0,12*(1-alpha));g.drawImage(info,0,0)
   if(pages.length>1)pages.forEach((_,k)=>{
    const x=1812-(pages.length-1-k)*47
    line(g,x-(k===i?33:22),525,x,525,k===i?accent:'#ffffff66',6)
   })
-  g.globalAlpha=i===0?1:clamp((t-p.start)/.16,.12,1)
+  if(spectrum){
+   const levels=spectrum(t)
+   const fill=g.createLinearGradient(0,276,0,352)
+   fill.addColorStop(0,'#ffffff');fill.addColorStop(.5,accent);fill.addColorStop(1,accent+'99')
+   levels.forEach((v,j)=>{
+    const x=1496+12*j
+    line(g,x,351,x,351-0.1-84*v,fill,7)
+   })
+  }
+  g.globalAlpha=playing?out*(i===0?ease((t-.55)/.65):ease((t-p.start)/.16)):1
   p.rows.forEach((row,n)=>text(g,row,818,590+n*64,40,'#fffdf7',400,994))
-  g.globalAlpha=1
+  g.restore()
   if(playing){for(const x of [275,293])line(g,x,947,x,973,'#162026',9)}
   else{g.fillStyle='#162026';g.beginPath();g.moveTo(274,944);g.lineTo(300,960);g.lineTo(274,976);g.fill()}
   text(g,clock(t),510,960,32,'#fffdf8',500)
-  if(audio)spectrum(audio,t,s.duration);else bands.fill(0)
-  for(let k=0;k<B;k++){
-   const x=640+(k+.5)*1050/B,h=1+bands[k]*43
-   line(g,x,948-h,x,948+h,k/B<f?accent:'rgba(244,249,255,'+(.33+.39*bands[k])+')',6.4)
-  }
-  line(g,640,996,1690,996,'#ffffff4a',3)
-  line(g,640,996,640+1050*f,996,accent,3.3);circle(g,640+1050*f,996,7,'#fffdf4')
+  const head=640+1050*f
+  line(g,640,960,1690,960,'#ffffff48',8)
+  line(g,640,960,head,960,accent,8)
+  circle(g,head,960,17,accent+'38');circle(g,head,960,10,'#fffdf4')
   return i
  }
- return {draw,pages}
+ return {draw,pages,endpoint}
 }

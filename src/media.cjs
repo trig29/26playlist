@@ -53,6 +53,7 @@ async function demos(){
   const notes=[await fs.readFile(path.join(resources,'notes.txt'),'utf8'),'最喜欢鼓手在最后一段抢进来的那半拍。跑步的时候放这首，总会忍不住提前冲刺。','这一年写了很多次开头。最后真正写完的那一晚，耳机里一直循环着这段钢琴。键盘的敲击声落在两个音符中间，听着刚好也像是伴奏。第二天醒来，电脑还亮着，窗外的树已经被积雪压弯了腰。我把最后一段从头读了一遍，突然觉得可以交稿了。']
   return Promise.all(names.map(async ([title,artist,album,date,genre],i)=>({
     id:randomUUID(),file:'demo:'+i,title,artist,album,date,genre,note:notes[i],seconds:62,duration:20,start:0,enabled:true,
+    ...(i===0?{albumTag:{text:'Best Album Pick',color:'#ffda89'}}:i===1?{titleTag:{text:'On Repeat',color:'#ffc2b5'}}:{}),
     art:'data:image/svg+xml;base64,'+(await fs.readFile(path.join(resources,'cover'+i+'.svg'))).toString('base64')
   })))
 }
@@ -79,7 +80,7 @@ async function clip(s,match){
   let sum=0,peak=0
   for(const v of data){sum+=v*v;peak=Math.max(peak,Math.abs(v))}
   const scale=Math.min(.992/Math.max(.001,peak),match?Math.min(6,.125/Math.sqrt(sum/data.length||1)):1)
-  for(let i=0;i<out.length&&i<data.length;i++)out[i]=Math.round(32767*data[i]*scale*Math.min(1,i/19200,(Math.min(data.length,out.length)-1-i)/38400))
+  for(let i=0;i<out.length&&i<data.length;i++)out[i]=Math.round(32767*data[i]*scale*Math.min(1,i/38400,(Math.min(data.length,out.length)-1-i)/38400))
   return out
 }
 class ExportJob {

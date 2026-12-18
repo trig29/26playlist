@@ -31,3 +31,13 @@ label,.weak,#summary,#count,#range,#reading,.tip,.source{font-size:12px;color:va
 dialog{width:450px;color:var(--white);background:#1c2427;border:1px solid #455053;padding:24px;border-radius:18px;box-shadow:0 20px 60px #0009}dialog::backdrop{background:#030808a8;backdrop-filter:blur(5px)}dialog p,.empty p{color:#acb8bc;white-space:pre-wrap;overflow-wrap:anywhere}#jobTitle{font-weight:600;font-size:19px}progress{width:100%;height:9px;margin:7px 0 22px}
 [hidden]{display:none!important}
 @media(max-height:820px){.workspace{gap:10px;padding:10px 18px}.stage{flex-basis:285px;min-height:285px}#editor{padding:9px 14px}.editgrid{padding-top:8px;margin-top:8px}.metadata{gap:5px 10px}#wave{height:38px}.metadata input:not([type]){padding:4px 7px}}
+.metadata{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tagField{min-width:0}.tagField .row{justify-content:space-between;height:17px}
+.tagField button{display:block;max-width:78%;overflow:hidden;text-overflow:ellipsis;line-height:17px;padding:0 6px;font-size:11px;background:#293634;color:var(--accent);border:0;border-radius:5px}
+.tagField input:not([type]){display:block}.tagField button:hover,#tagOptions button:hover{filter:brightness(1.14)}
+#tagDialog{width:414px}#tagHeading{font-size:17px}#closeTags{border:0;font-size:20px;padding:0 7px;background:transparent}
+#tagOptions{display:flex;gap:8px;flex-wrap:wrap;margin:19px 0;max-height:192px;overflow:auto}
+#tagOptions button{border:0;font-weight:600;padding:6px 10px;font-size:12px;max-width:100%}
+.tagInput{margin:7px 0 12px}.tagInput input[type=color]{cursor:pointer;height:36px;width:44px;border:1px solid var(--line);border-radius:8px;background:transparent;padding:2px}
+#tagText{font-weight:600}#tagText::placeholder{color:inherit;opacity:.6}#swatches{gap:12px;padding-bottom:20px;border-bottom:1px solid var(--line);margin-bottom:18px}
+#swatches button{width:22px;height:22px;border-radius:50%;padding:0;border:0}#swatches button:hover{outline:1px solid #fff;outline-offset:3px}

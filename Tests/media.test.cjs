@@ -44,3 +44,13 @@ test('取消导出不覆盖旧成片',async()=>{
  assert.equal(await fs.readFile(out,'utf8'),'original')
  await assert.rejects(fs.stat(job.dir))
 })
+test('首尾各 0.4 秒等长淡入和淡出',async()=>{
+ const file=path.join(dir,'tone.wav')
+ ff('-f','lavfi','-i','sine=frequency=1000:sample_rate=48000:duration=16',file)
+ const pcm=await media.clip(await media.inspect(file),false)
+ const peakAt=t=>Math.max(...pcm.subarray(Math.round(t*96000),Math.round(t*96000)+192))
+ const full=peakAt(1)
+ for(const t of [.1,.2,.3,.4]){
+  for(const at of [t,16-t])assert(Math.abs(peakAt(at)/full-t/.4)<.01)
+ }
+})

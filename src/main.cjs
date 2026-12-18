@@ -19,11 +19,19 @@ function store(p,data){
   const tmp=p+'.'+process.pid+'.part'
   sync.writeFileSync(tmp,JSON.stringify(data));sync.renameSync(tmp,p)
 }
+function validateTag(tag){
+  if(typeof tag?.text!=='string'||!tag.text.trim()||tag.text.length>24||typeof tag.color!=='string'||!/^#[a-f0-9]{6}$/i.test(tag.color))throw Error('工程标签格式无效')
+}
 function readProject(file){
   const p=JSON.parse(sync.readFileSync(file,'utf8'))
   if(p.version!==1||!Array.isArray(p.tracks))throw Error('无法识别此版本的工程')
   if(typeof p.title!=='string'||typeof p.author!=='string'||new Set(p.tracks.map(s=>s.id)).size!==p.tracks.length)throw Error('工程数据不完整')
+  if(p.customTags!==undefined){
+    if(!Array.isArray(p.customTags))throw Error('工程标签列表无效')
+    p.customTags.forEach(validateTag)
+  }
   for(const s of p.tracks){
+    for(const field of ['titleTag','albumTag'])if(s[field]!=null)validateTag(s[field])
     if(typeof s.file!=='string'||!Number.isFinite(s.seconds)||s.seconds<15)throw Error('工程内音频信息无效')
     if(s.relative){
       const candidate=path.resolve(path.dirname(file),s.relative)
@@ -67,6 +75,7 @@ const api={
 }
 if(qa){
   api.qaImage=(name,bytes)=>{if(/^[a-z0-9]+$/.test(name))sync.writeFileSync(path.join(app.getPath('userData'),name+'.png'),Buffer.from(bytes))}
+  api.qaScreen=async name=>api.qaImage(name,(await win.webContents.capturePage()).toPNG())
   api.qaDone=async ok=>{await api.cancel();app.exit(ok?0:1)}
   api.qaOpen=()=>readProject(path.join(app.getPath('userData'),'test.26playlist'))
   api.qaSave=p=>store(path.join(app.getPath('userData'),'test.26playlist'),p)

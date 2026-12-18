@@ -5,6 +5,7 @@ const empty=()=>({version:1,title:new Date().getFullYear()+' 年度歌单',autho
 let project=empty(),selected='',active=null,clip=null,peaks=null,art=null,loadVersion=0,position=0
 let playing=false,audioCtx,node,anchor=0,loop=false,draftTimer,noticeTimer,prepareTimer,dragId,exporting=false,cancelled=false,dirty=false
 let artVersion=0,dragOffset=0,sourceKey='',resumeOnLoad=false,animationId=0
+let previous=null,upcoming=null
 const fields={song:'title',artist:'artist',album:'album',date:'date',genre:'genre',note:'note'}
 const current=()=>project.tracks.find(s=>s.id===selected)
 const included=()=>project.tracks.filter(s=>s.enabled)
@@ -45,6 +46,10 @@ function add(parent,tag,className,txt){
  const el=document.createElement(tag);el.className=className;el.textContent=txt||'';parent.append(el);return el
 }
 function queue(){
+ if(playing){
+  const nextTrack=following()
+  if(upcoming?.key!==(nextTrack?key(nextTrack):undefined))prefetch()
+ }
  const listElement=$('queue'),items=included(),sum=items.reduce((a,s)=>a+s.duration,0)
  $('summary').textContent=items.length+' 首 · '+clock(sum)
  $('export').disabled=!items.length
@@ -125,8 +130,8 @@ function updateTrim(){
  for(const k of [x,x+width])line(g,k,0,k,h,'#cdffe4',5)
 }
 function paint(){
- if(!active)return
- const page=active.draw($('player'),position,playing)
+ if(!active||resumeOnLoad)return
+ const page=active.draw($('player'),position,playing,previous)
  $('seek').value=position
  const pages=active.pages,p=pages[page]
  for(const [i,b] of [...$('pagebuttons').children].entries())b.classList.toggle('active',i===page)
@@ -156,27 +161,82 @@ async function prepare(){
   clip={audio:pcmView(pcm),key:k}
   $('play').disabled=false;rebuild()
   if(resumeOnLoad){resumeOnLoad=false;await play()}
- }catch(e){if(v===loadVersion){resumeOnLoad=false;notify('片段读取失败，请重新定位音频。'+escError(e))}}
+ }catch(e){if(v===loadVersion){resumeOnLoad=false;paint();notify('片段读取失败，请重新定位音频。'+escError(e))}}
 }
-async function select(id,autoplay=false,at=0){
+async function select(id,autoplay=false,at=0,from=null,ready=null){
+ previous=from
  clearTimeout(prepareTimer);stop();loadVersion++;const v=loadVersion
  selected=id;clip=active=peaks=art=null;sourceKey='';position=at;resumeOnLoad=autoplay;queue()
  const s=current()
  document.querySelector('.movie').hidden=!s;document.querySelector('.empty').hidden=!!s;$('editor').hidden=!s
  if(!s)return
  for(const [id,k] of Object.entries(fields))$(id).value=s[k]
+ showTagButtons()
  $('play').disabled=true;$('relink').classList.toggle('error',!!s.missing)
  $('relink').textContent=s.missing?'重新定位':'替换音频'
  $('wave').style.opacity='.65';updateTrim()
- const token=++artVersion,newArt=await artwork(s)
+ const token=++artVersion,newArt=ready?.art||await artwork(s)
  if(v!==loadVersion||token!==artVersion)return
- art=newArt;rebuild()
+ art=newArt
+ if(s.missing)resumeOnLoad=false
+ if(ready){
+  clip=ready.clip;node=ready.node;anchor=ready.when;playing=true;resumeOnLoad=false
+  node.onended=advance;$('play').disabled=false;position=readTime()
+ }
+ rebuild()
  if(s.missing){notify('请点击「重新定位」找回这首歌。');return}
  api('waveform',s.file).then(values=>{if(v===loadVersion){peaks=values;updateTrim();$('wave').style.opacity='1'}}).catch(e=>{if(v===loadVersion)report(e)})
- await prepare()
+ if(ready){animate();prefetch()}else await prepare()
 }
 function readTime(){return playing?clamp(audioCtx.currentTime-anchor,0,current().duration):position}
+function cancelUpcoming(){
+ if(upcoming?.node){upcoming.node.stop();upcoming.node.disconnect()}
+ upcoming=null
+}
+function createSource(c){
+ if(!c.buffer){
+  c.buffer=audioCtx.createBuffer(2,c.audio.data[0].length,48000)
+  c.audio.data.forEach((d,i)=>c.buffer.copyToChannel(d,i))
+ }
+ const src=audioCtx.createBufferSource();src.buffer=c.buffer;src.connect(audioCtx.destination)
+ return src
+}
+function following(){
+ const list=included(),i=list.indexOf(current())
+ return loop?current():list[i+1]
+}
+async function prefetch(){
+ cancelUpcoming()
+ const s=following()
+ if(!playing||!s||s.missing)return
+ const pending=upcoming={key:key(s),when:anchor+current().duration}
+ try{
+  if(loop){
+   pending.clip=clip;pending.art=art;pending.node=createSource(clip)
+   pending.node.start(pending.when)
+   return
+  }
+  const [pcm,pic]=await Promise.all([api('clip',s,project.match),artwork(s)])
+  if(pending!==upcoming||!playing||following()!==s||key(s)!==pending.key)return
+  pending.art=pic
+  pending.clip={key:pending.key,audio:pcmView(pcm)}
+  pending.node=createSource(pending.clip)
+  pending.node.start(pending.when)
+ }catch(e){if(upcoming===pending){cancelUpcoming();report(e)}}
+}
+function advance(){
+ const s=following()
+ if(s&&upcoming?.node&&upcoming.key===key(s)){
+  const ready=upcoming;upcoming=null
+  if(loop){
+   node.disconnect();node=ready.node;node.onended=advance;anchor=ready.when
+   previous=active.endpoint();position=readTime();paint();prefetch()
+  }else select(s.id,true,0,active.endpoint(),ready).catch(report)
+ }else if(loop){position=0;play().catch(report)}
+ else next(1,true)
+}
 function stop(){
+ cancelUpcoming()
  cancelAnimationFrame(animationId)
  if(node){node.onended=null;try{node.stop()}catch{}node.disconnect();node=null}
  playing=false;resumeOnLoad=false
@@ -191,13 +251,8 @@ async function play(){
  if(before!==clip||exporting)return
  stop()
  if(position>=s.duration-.001)position=0
- if(!clip.buffer){
-  clip.buffer=audioCtx.createBuffer(2,clip.audio.data[0].length,48000)
-  clip.audio.data.forEach((d,i)=>clip.buffer.copyToChannel(d,i))
- }
- node=audioCtx.createBufferSource();node.buffer=clip.buffer;node.connect(audioCtx.destination)
- node.onended=()=>{if(loop){position=0;play()}else next(1,true)}
- anchor=audioCtx.currentTime-position;node.start(0,position);playing=true;animate()
+ node=createSource(clip);node.onended=advance
+ anchor=audioCtx.currentTime-position;node.start(0,position);playing=true;animate();prefetch()
 }
 function toggle(){if(playing)pause();else play().catch(report)}
 function animate(){if(!playing)return;position=readTime();paint();animationId=requestAnimationFrame(animate)}
@@ -206,7 +261,7 @@ function next(delta,auto=false){
  const list=included(),i=list.indexOf(current())
  if(!list.length||auto&&i===list.length-1){position=current().duration;stop();paint();return}
  const dest=list[(i+delta+list.length)%list.length]
- select(dest.id,auto||playing)
+ select(dest.id,auto||playing,0,playing?active.endpoint():null)
 }
 function trim(at,d){
  const s=current();if(!s)return
@@ -243,6 +298,69 @@ for(const [id,k] of Object.entries(fields))$(id).oninput=()=>{
  changed();if(k!=='note')queue()
  rebuild()
 }
+const presets=[
+ {text:'Best Album Pick',color:'#ffda89'},{text:'Best Track Pick',color:'#a9ebcf'},
+ {text:'On Repeat',color:'#ffc2b5'},{text:'Hidden Gem',color:'#cfc0ff'},
+ {text:'年度新人',color:'#acd9ff'},{text:'最爱现场',color:'#ffb8dc'}
+]
+const sameTag=(a,b)=>a.text===b.text&&a.color===b.color
+function chip(el,tag){
+ el.textContent=tag?.text||'＋ 标签'
+ el.style.backgroundColor=tag?.color||''
+ el.style.color=tag?badgeInk(tag.color):''
+ el.title=tag?.text||'添加标签'
+}
+function showTagButtons(){
+ for(const key of ['titleTag','albumTag'])chip($(key),current()[key])
+}
+let tagField
+function editTag(field){
+ if(playing||resumeOnLoad)pause()
+ tagField=field
+ $('tagHeading').textContent=field==='titleTag'?'歌名标签':'专辑标签'
+ const tag=current()[field]
+ $('clearTag').disabled=!tag
+ const options=$('tagOptions')
+ options.replaceChildren()
+ const choose=t=>{
+  $('tagText').value=t.text;$('tagColor').value=t.color;styleTagInput()
+ }
+ for(const t of [...presets,...(project.customTags||[])]){
+  const b=add(options,'button','')
+  b.type='button';chip(b,t);b.onclick=()=>choose(t)
+ }
+ choose(tag||{text:'',color:presets[field==='albumTag'?0:1].color})
+ $('tagDialog').showModal()
+}
+function styleTagInput(){
+ const color=$('tagColor').value
+ $('tagText').style.backgroundColor=color
+ $('tagText').style.color=badgeInk(color)
+ $('applyTag').disabled=!$('tagText').value.trim()
+}
+for(const t of presets){
+ const b=add($('swatches'),'button','')
+ b.type='button';b.title=t.color;b.style.backgroundColor=t.color
+ b.setAttribute('aria-label','选择颜色 '+t.color)
+ b.onclick=()=>{$('tagColor').value=t.color;styleTagInput()}
+}
+$('tagText').oninput=$('tagColor').oninput=styleTagInput
+function applyTag(t){
+ if(t){
+  project.customTags??=[]
+  if(![...presets,...project.customTags].some(v=>sameTag(t,v)))project.customTags.unshift(t)
+  current()[tagField]=t
+ }else delete current()[tagField]
+ $('tagDialog').close();showTagButtons();changed();rebuild()
+}
+$('tagForm').onsubmit=e=>{
+ e.preventDefault()
+ const text=$('tagText').value.trim()
+ if(text)applyTag({text,color:$('tagColor').value})
+}
+on('titleTag',()=>editTag('titleTag'));on('albumTag',()=>editTag('albumTag'))
+on('closeTags',()=>$('tagDialog').close());on('clearTag',()=>applyTag(null))
+
 async function changeArt(file){
  if(!file||!current())return
  const s=current(),version=++artVersion
@@ -262,7 +380,7 @@ on('less',()=>trim(current().start-.1,current().duration))
 on('more',()=>trim(current().start+.1,current().duration))
 on('mark',()=>trim(current().start+readTime(),current().duration))
 on('play',toggle);on('prev',()=>next(-1));on('next',()=>next(1))
-on('loop',()=>{loop=!loop;$('loop').setAttribute('aria-pressed',String(loop))})
+on('loop',()=>{loop=!loop;if(playing)prefetch();$('loop').setAttribute('aria-pressed',String(loop))})
 on('previewPart',()=>{loop=false;$('loop').setAttribute('aria-pressed','false');position=current().duration-3;return play()})
 on('new',async()=>{if(await canReplace())await replace(empty())})
 on('example',async()=>{if(await canReplace())await replace({...empty(),tracks:await api('demos')})})
@@ -271,7 +389,7 @@ on('save',()=>save());on('copy',()=>save(true))
 for(const id of ['add','first'])on(id,async()=>importFiles(await api('select','audio')))
 window.ondragover=e=>e.preventDefault()
 window.ondrop=async e=>{
- e.preventDefault();if(exporting)return
+ e.preventDefault();if(exporting||document.querySelector('dialog[open]'))return
  const files=Array.from(e.dataTransfer.files,f=>window.studio.file(f)).filter(Boolean)
  try{
   const pic=files.find(x=>/\.(jpe?g|png|webp)$/i.test(x))
@@ -305,7 +423,7 @@ async function exportVideo(single=false){
  const dialog=$('modal'),progress=dialog.querySelector('progress'),total=list.reduce((sum,s)=>sum+s.duration*30,0)
  $('showFile').hidden=true;$('cancel').textContent='取消导出';$('cancel').disabled=false
  progress.value=0;progress.hidden=false;$('jobTitle').textContent='正在导出 · 1080p / 30 fps';dialog.showModal()
- const target=canvas(1920,1080);let frameCount=0
+ const target=canvas(1920,1080);let frameCount=0,outgoing=null
  const check=()=>{if(cancelled)throw Error('导出已取消')}
  try{
   for(const [i,s] of list.entries()){
@@ -315,7 +433,7 @@ async function exportVideo(single=false){
    const screen=scene(s,p,image,pcmView(pcm),n<0?i:n,n<0?list.length:all.length)
    check();await api('start',pcm)
    for(let frame=0;frame<s.duration*30;frame++){
-    check();screen.draw(target,frame/30,true)
+    check();screen.draw(target,frame/30,true,outgoing)
     await api('frame',await bytes(target,'image/jpeg'))
     frameCount++
     if(frame%10===0){
@@ -323,6 +441,7 @@ async function exportVideo(single=false){
      $('jobDesc').textContent=(i+1)+' / '+list.length+'  ·  '+s.title+'  ·  '+Math.floor(progress.value*100)+'%'
     }
    }
+   outgoing=screen.endpoint()
    await api('end')
    if(qa)console.log('clip',i,s.title,screen.pages.length,frameCount)
   }
@@ -359,17 +478,49 @@ async function checkStudio(){
  $('pagebuttons').children[2].click()
  assert(position===10&&+$('seek').value===10,'乐评页定位失败 '+position)
  await play()
- await new Promise(r=>setTimeout(r,400))
+ const until=async(test,msg)=>{
+  for(let n=0;n<120;n++){
+   if(test())return
+   await new Promise(r=>setTimeout(r,50))
+  }
+  throw Error(msg)
+ }
+ await until(()=>readTime()>10.2,'音频时钟未启动')
  pause()
  assert(position>10.1&&position<12,'播放时钟异常 '+position)
  console.log('Checked playback and pagination',position)
- seek(0)
+ editTag('titleTag')
+ $('tagOptions').children[1].click()
+ $('tagForm').requestSubmit()
+ assert(current().titleTag.text==='Best Track Pick','预设未应用')
+ editTag('titleTag');applyTag(null)
+ assert(!current().titleTag,'移除失败')
+ editTag('titleTag')
+ $('tagText').value='年度私藏';$('tagColor').value='#aedcfc';styleTagInput()
+ $('tagForm').requestSubmit()
+ assert(current().titleTag.color==='#aedcfc'&&project.customTags.length===1,'自定义标签未保存')
+ seek(3.5)
+ const capture=async name=>{
+  await new Promise(r=>setTimeout(r,250))
+  await api('qaScreen',name)
+ }
+ await capture('editor')
  await png('preview',$('player'))
+ editTag('albumTag');await capture('dialog');$('tagDialog').close()
+ seek(18.5);await play()
+ await until(()=>!!upcoming?.node,'未能预载下一首歌')
+ const scheduled=upcoming.when
+ await until(()=>current().id!==first&&readTime()>.2,'连续切歌失败')
+ assert(playing&&anchor===scheduled&&previous&&current()===project.tracks[1],'缺少预加载转场')
+ pause()
+ console.log('Checked timed handoff',position)
+ await select(first)
  const items=project.tracks
  items[0].duration=15;items[1].duration=20;items[2].duration=60
  items[0].start=2.6;items[2].start=1.2
  ;[items[1],items[2]]=[items[2],items[1]]
  await api('qaSave',project);await replace(await api('qaOpen'),true)
+ assert(current().titleTag.text==='年度私藏'&&current().albumTag.text==='Best Album Pick'&&project.customTags[0].color==='#aedcfc','工程标签读写失败')
  assert(current().start===2.6&&project.tracks[1].duration===60,'工程读写错误')
  ;[project.tracks[1],project.tracks[2]]=[project.tracks[2],project.tracks[1]]
  assert(active.pages.at(-1).end===15,'时间错误')

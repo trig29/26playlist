@@ -26,7 +26,7 @@ const drawIcon=()=>{
  run('iconutil',['-c','icns',dir,'-o','.build/Playlist.icns'])
 }
 if(process.platform!=='darwin'||process.arch!=='arm64')throw Error('仅适用于 Apple Silicon macOS')
-const dir='dist/mac-arm64',dest=dir+'/26playlist.app',contents=dest+'/Contents',res=contents+'/Resources',root=res+'/app'
+const dir='dist/mac-arm64-'+pkg.version,dest=dir+'/26playlist.app',contents=dest+'/Contents',res=contents+'/Resources',root=res+'/app'
 fs.mkdirSync(dir,{recursive:true})
 drawIcon()
 run('ditto',['node_modules/electron/dist/Electron.app',dest])
