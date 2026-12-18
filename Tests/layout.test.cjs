@@ -7,6 +7,11 @@ const g={font:'',measureText(s){
  const size=Number(this.font.match(/(\d+)px/)[1])
  return {width:Array.from(s).reduce((sum,ch)=>sum+size*(ch===' '? .25:/[\x00-\x7F]/.test(ch)?.53:1),0)}
 }}
+test('片尾版权优先使用署名，留空时沿用片头用户名，年份跟随歌单标题',()=>{
+ assert.equal(Layout.copyright({author:' 小满 ',introName:'河畔',title:'2026 年度歌单'}),'小满 Playlist © 2026')
+ assert.equal(Layout.copyright({author:' ',introName:'河畔',title:'我的2025年'}),'河畔 Playlist © 2025')
+ assert.equal(Layout.copyright({author:'',title:'年度歌单'}),'My Playlist © 2026')
+})
 test('混排窄空格可重复处理，组合字符和表情保持完整',()=>{
  const t=Layout.spacing('听Ambient到01:17，等车')
  assert.equal(t,'听\u2006Ambient\u2006到\u200601:17，等车')

@@ -157,8 +157,8 @@ async function clip(s,match,{head=0,tail=0}={}){
   let sum=0,peak=0
   for(const v of data){sum+=v*v;peak=Math.max(peak,Math.abs(v))}
   const scale=Math.min(.992/Math.max(.001,peak),match?Math.min(6,.125/Math.sqrt(sum/data.length||1)):1)
-  // Decode one continuous stream, with no gain change at either logo cue.
-  const fadeIn=(head?1.6:.4)*96000,fadeOut=(tail?Timeline.hold:.4)*96000
+  // Keep the last song continuous through the transition to black.
+  const fadeIn=(head?1.6:.4)*96000,fadeOut=(tail?Timeline.audioFade:.4)*96000
   const end=Math.min(data.length,out.length)
   for(let i=0;i<end;i++){
     const gain=Math.min(1,i/fadeIn,(end-1-i)/fadeOut)

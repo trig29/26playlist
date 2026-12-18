@@ -2,11 +2,14 @@
 // Track start is the first audible sample. Body time zero is the instant
 // the opening logo lands. All playback and rendering use that same origin.
 const Timeline=(()=>{
- const intro=6,hold=3
- // Stretch the entire return cue by 2×, keeping the final hold independent.
- const returnDelay=.32,returnDuration=1.68,outro=returnDelay+returnDuration+hold
- function returnProgress(t){
-  return Math.max(0,Math.min(1,(t-returnDelay)/returnDuration))
+ const intro=6,introHold=3,outro=5,audioFade=3
+ const cardAt=outro-2
+ function outroFrame(t){
+  const fade=(start,end)=>{
+   const x=Math.max(0,Math.min(1,(t-start)/(end-start)))
+   return x*x*(3-2*x)
+  }
+  return {player:1-fade(0,1.5),black:fade(0,2.3),credit:fade(2.3,cardAt)}
  }
  // One editing step is exactly 3 video frames or 4800 stereo samples.
  const frames=seconds=>Math.round(seconds*10)*3
@@ -46,6 +49,6 @@ const Timeline=(()=>{
  function total(p,list){
   return list.length?snap(list.reduce((n,s)=>n+s.duration,0)+(p.intro!==false?intro:0)+(p.outro!==false?outro:0)):0
  }
- return {intro,outro,hold,returnProgress,span,range,issue,total,frames,floorStep,resizeLimit,resize,move}
+ return {intro,outro,introHold,audioFade,outroFrame,span,range,issue,total,frames,floorStep,resizeLimit,resize,move}
 })()
 if(typeof module!=='undefined')module.exports=Timeline

@@ -38,15 +38,20 @@ test('第一首歌词从正片开始读，跨越片头的句子不会丢失',asy
  assert.equal(data.cues[0].sub,'你在雾气里画了一艘船')
 })
 
-test('片尾标志按原时间的一半速度归中，随后停留三秒',()=>{
- const Motion=require('../src/motion.js')
- for(let frame=0;frame<=150;frame++){
-  const t=frame/30
-  const original=Motion.travel((t/2-.16)/.84)
-  assert.equal(Motion.travel(Timeline.returnProgress(t)),original)
+test('播放器和背景同时渐隐，纯黑后版权淡入并完整停留 60 帧',()=>{
+ const frames=Array.from({length:Timeline.frames(Timeline.outro)},(_,i)=>Timeline.outroFrame(i/30))
+ assert.equal(frames.length,150)
+ assert.deepEqual(frames[0],{player:1,black:0,credit:0})
+ assert(frames[1].player<1&&frames[1].black>0)
+ assert(frames[45].player===0&&frames[45].black<1)
+ assert(frames[80].credit>0&&frames[80].credit<1)
+ assert.equal(frames.filter(f=>f.credit===1).length,60)
+ for(const [i,f] of frames.entries()){
+  if(f.credit>0)assert(f.black===1&&f.player===0)
+  if(!i)continue
+  const prev=frames[i-1]
+  assert(f.player<=prev.player&&f.black>=prev.black&&f.credit>=prev.credit)
  }
- assert.equal(Timeline.returnProgress(2),1)
- assert.equal(Timeline.outro-2,3)
 })
 
 test('拖动终点保留起点，按十分之一秒吸附，限制正片时长和片头片尾',()=>{

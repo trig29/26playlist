@@ -1073,7 +1073,22 @@ async function checkStudio(){
  assert(playing&&position>=22&&clip.audio.data[0].length===30*48000,'片尾试听时长异常')
  seek(24.9)
  await until(()=>readTime()>25.2,'片尾时钟中断')
- pause();seek(27);await png('closing',$('player'))
+ pause()
+ const preview=$('player')
+ seek(26);await png('closingfade',preview)
+ seek(28);await png('closing',preview)
+ const card=preview.toDataURL()
+ const pixels=preview.getContext('2d').getImageData(0,0,1920,1080).data
+ let ink=0
+ for(let i=0;i<pixels.length;i+=4){
+  if(!(pixels[i]||pixels[i+1]||pixels[i+2]))continue
+  const x=i/4%1920,y=Math.floor(i/4/1920)
+  assert(x>1200&&x<1830&&y>930&&y<1020,'版权卡右下角以外仍有播放器或背景')
+  ink++
+ }
+ assert(ink>500,'片尾版权文字未显示')
+ seek(30-1/30);assert(preview.toDataURL()===card,'片尾最后两秒画面未保持静止')
+ seek(25.5);seek(28);assert(preview.toDataURL()===card,'重新定位片尾画面不一致')
  await select(first)
  $('intro').click();$('outro').click()
  await until(()=>clip&&clip.key===key(current()),'关闭片头后音频范围未恢复')

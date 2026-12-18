@@ -129,6 +129,11 @@ const Layout=(()=>{
   const yArtist=top+th+Math.max(10,Math.min(28,(free-(top-170))*.44))
   return {issues,meta,title,artist,header,by,top,yArtist,yMeta:500-meta.height}
  }
- return {compute,spacing,clusters,canBreak,fit,sizes,type}
+ function copyright(project){
+  const owner=project.author?.trim()||project.introName?.trim()||'My'
+  const year=project.title?.match(/(?<!\d)(?:19|20)\d{2}(?!\d)/)?.[0]||'2026'
+  return owner+' Playlist © '+year
+ }
+ return {compute,spacing,clusters,canBreak,fit,sizes,type,copyright}
 })()
 if(typeof module!=='undefined')module.exports=Layout
