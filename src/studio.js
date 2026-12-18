@@ -11,6 +11,21 @@ let project=empty(),selected='',active=null,clip=null,peaks=null,art=null,loadVe
 let playing=false,audioCtx,node,anchor=0,loop=false,draftTimer,noticeTimer,prepareTimer,dragId,exporting=false,cancelled=false,dirty=false
 let artVersion=0,dragOffset=0,sourceKey='',resumeOnLoad=false,animationId=0
 let previous=null,upcoming=null
+let introWall=null,wallRequest=null
+async function prepareWall(){
+ const tracks=included()
+ const keys=tracks.map(s=>s.art||JSON.stringify([s.title,s.artist]))
+ if(wallRequest&&keys.length===wallRequest.keys.length&&keys.every((k,i)=>k===wallRequest.keys[i]))return wallRequest.promise
+ const request=wallRequest={keys}
+ request.promise=CoverWall.prepare(tracks).then(wall=>{
+  if(request===wallRequest)introWall=wall
+  return wall
+ }).catch(e=>{
+  if(request===wallRequest)wallRequest=null
+  throw e
+ })
+ return request.promise
+}
 const fields={song:'title',artist:'artist',album:'album',date:'date',genre:'genre',note:'note'}
 const current=()=>project.tracks.find(s=>s.id===selected)
 const included=()=>project.tracks.filter(s=>s.enabled)
@@ -52,6 +67,7 @@ async function canReplace(){
 async function replace(p,keep=false){
  if(!p)return
  if(!keep)await api('detach')
+ introWall=wallRequest=null
  project=p;$('title').value=p.title;$('author').value=p.author;$('match').checked=p.match
  $('introName').value=p.introName||''
  for(const k of ['intro','outro'])$(k).checked=p[k]!==false
@@ -168,7 +184,7 @@ function updateTrim(){
 function paint(){
  if(!active||resumeOnLoad)return
  const edge=position<0||position>current().duration
- const page=active.draw($('player'),position,playing||edge,previous,!loop&&(playing||edge))
+ const page=active.draw($('player'),position,playing||edge,previous,!loop&&(playing||edge),introWall)
  $('mark').disabled=edge
  $('pauseEdge').hidden=!edge
  $('pauseEdge').textContent=playing?'暂停':position>=finishAt()?'重播':'继续'
@@ -181,6 +197,7 @@ function rebuild(){
  const s=current();if(!s||!art)return
  const songs=included(),i=songs.indexOf(s)
  const part=playable(s)
+ if(part.head&&position<0)prepareWall().then(()=>{if(!playing&&position<0)paint()}).catch(report)
  active=scene(bodyTrack(s,part),project,art,clip?.audio,i<0?project.tracks.indexOf(s):i,i<0?project.tracks.length:songs.length,part)
  const issues=active.layout.issues
  $('overflow').hidden=!issues.length
@@ -292,6 +309,8 @@ async function play(){
  if(!s||s.missing)return
  if(!clip||clip.key!==key(s)){resumeOnLoad=true;return}
  const before=clip
+ if(!loop&&playable(s).head&&(position<0||position>=finishAt()-.001))await prepareWall()
+ if(before!==clip||exporting)return
  audioCtx??=new AudioContext({sampleRate:48000});await audioCtx.resume()
  if(before!==clip||exporting)return
  stop()
@@ -585,11 +604,12 @@ async function exportVideo(single=false){
    check();$('jobDesc').textContent=(i+1)+' / '+list.length+'  ·  '+s.title+'  ·  读取音频'
    const {source,track,span}=parts[i]
    const pcm=await api('clip',source,p.match,span),image=await artwork(s)
+   const wall=span.head?await CoverWall.prepare(all,check):null
    const n=all.indexOf(s)
    const screen=scene(track,p,image,pcmView(pcm),n<0?i:n,n<0?list.length:all.length,span)
    check();await api('start',pcm)
    for(let frame=0;frame<span.length*30;frame++){
-    check();screen.draw(target,(frame-span.head*30)/30,true,outgoing,true)
+    check();screen.draw(target,(frame-span.head*30)/30,true,outgoing,true,wall)
     await api('frame',await bytes(target,'image/jpeg'))
     frameCount++
     if(frame%10===0){
@@ -748,7 +768,17 @@ async function checkStudio(){
  await previewEdge(true)
  assert(playing&&readTime()< -5,'片头预览未从黑场开始')
  pause();seek(-3);await png('opening',$('player'))
+ const frame=$('player').toDataURL()
+ const firstWall=introWall
+ assert(firstWall&&wallRequest.keys.length===included().length,'片头缺少入选封面')
+ seek(-2);assert(frame!==$('player').toDataURL(),'封面墙未移动')
+ seek(-3);assert(frame===$('player').toDataURL(),'再次定位片头时画面发生变化')
  await api('qaScreen','titleeditor')
+ const second=$('queue').querySelectorAll('input')[1]
+ second.click();await prepareWall()
+ assert(introWall!==firstWall&&wallRequest.keys.length===3&&!wallRequest.keys.includes(project.tracks[1].art),'未入选封面仍在片头中')
+ $('queue').querySelectorAll('input')[1].click();await prepareWall()
+ seek(-3);assert(frame===$('player').toDataURL(),'重新勾选后封面墙未恢复')
  seek(-.15);await play()
  await until(()=>readTime()>.12,'正片未连续播放')
  assert(playing&&readTime()<.6,'正片时钟偏移')

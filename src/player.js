@@ -140,13 +140,13 @@ function fallback(s){
  paintRun(g,by,50,88+(name?.height||0),'#ffffffcd')
  return c
 }
-async function artwork(s){
+async function artwork(s,size=860){
  if(!s.art)return fallback(s)
  const img=new Image();img.src=s.art
  try{await img.decode()}catch{return fallback(s)}
- const c=canvas(860,860),g=c.getContext('2d'),d=Math.min(img.naturalWidth,img.naturalHeight)
- g.fillStyle='#162231';g.fillRect(0,0,860,860)
- g.drawImage(img,(img.naturalWidth-d)/2,(img.naturalHeight-d)/2,d,d,0,0,860,860)
+ const c=canvas(size,size),g=c.getContext('2d'),d=Math.min(img.naturalWidth,img.naturalHeight)
+ g.fillStyle='#162231';g.fillRect(0,0,size,size)
+ g.drawImage(img,(img.naturalWidth-d)/2,(img.naturalHeight-d)/2,d,d,0,0,size,size)
  return c
 }
 function pcmView(pcm){
@@ -570,7 +570,7 @@ function scene(s,project,art,audio,idx,total,part={head:0,tail:0}){
   }
   return {bg:snapshot,art:image,pose:state.pose,accent:state.accent,elapsed:(previous?.elapsed||0)+t,transport:panel}
  }
- function draw(c,time,playing,previous=null,film=false){
+ function draw(c,time,playing,previous=null,film=false,wall=null){
   const target=c.getContext('2d',{alpha:false})
   target.setTransform(c.width/1920,0,0,c.height/1080,0,0)
   const intro=film&&part.head&&!previous,ending=film&&part.tail
@@ -579,6 +579,7 @@ function scene(s,project,art,audio,idx,total,part={head:0,tail:0}){
   target.drawImage(small,0,0,1920,1080);grain(target,grainStrength);shadeBackground(target)
   if(intro&&time<0){
    const at=time+part.head
+   wall?.draw(target,at)
    wordmark.opening(target,at)
    target.save();target.fillStyle='#000';target.globalAlpha=1-ease(at/1.25)
    target.fillRect(0,0,1920,1080);target.restore()
