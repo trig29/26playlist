@@ -1,7 +1,7 @@
 {
   "name": "26playlist",
   "productName": "26playlist",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "本地年度歌单视频制作器",
   "private": true,
   "main": "src/main.cjs",
@@ -9,6 +9,7 @@
     "start": "electron .",
     "test": "node --test Tests/*.test.cjs",
     "verify": "electron . --verify",
+    "showcase": "electron . --verify --showcase",
     "build": "node scripts/build.cjs"
   },
   "devDependencies": { "electron": "45.8.1" }

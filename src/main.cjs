@@ -3,6 +3,9 @@ const path=require('node:path'),sync=require('node:fs')
 const media=require('./media.cjs')
 const Lyrics=require('./lyrics.js')
 const qa=!app.isPackaged&&process.argv.includes('--verify')
+const showcase=qa&&process.argv.includes('--showcase')
+const grainTest=qa&&process.argv.includes('--grain')
+let trial=0
 app.setName('26playlist')
 if(qa){
   app.setPath('userData',path.resolve(__dirname,'../.build'))
@@ -66,7 +69,7 @@ const api={
   detach:()=>{projectFile=null},
   exportStart:async title=>{
     if(job)throw Error('已有导出任务')
-    const dest=qa?path.join(app.getPath('userData'),'review.mp4'):(await dialog.showSaveDialog(win,{defaultPath:title.replaceAll('/','-')+'.mp4',filters:[{name:'MP4 视频',extensions:['mp4']}]})).filePath
+    const dest=qa?path.join(app.getPath('userData'),grainTest?'trial'+(trial++)+'.mp4':showcase?'showcase.mp4':'review.mp4'):(await dialog.showSaveDialog(win,{defaultPath:title.replaceAll('/','-')+'.mp4',filters:[{name:'MP4 视频',extensions:['mp4']}]})).filePath
     if(!dest)return false
     job=await new media.ExportJob(dest).init();return true
   },
@@ -77,10 +80,16 @@ const api={
 }
 if(qa){
   api.qaImage=(name,bytes)=>{if(/^[a-z0-9]+$/.test(name))sync.writeFileSync(path.join(app.getPath('userData'),name+'.png'),Buffer.from(bytes))}
+  api.qaClick=(x,x2,y)=>{
+    const pointer=(type,at)=>win.webContents.sendInputEvent({type,x:at,y,button:'left',clickCount:1,modifiers:type==='mouseMove'?['leftButtonDown']:[]})
+    pointer('mouseDown',x)
+    if(x!==x2)pointer('mouseMove',x2)
+    pointer('mouseUp',x2)
+  }
   api.qaScreen=async name=>api.qaImage(name,(await win.webContents.capturePage()).toPNG())
   api.qaDone=async ok=>{await api.cancel();app.exit(ok?0:1)}
-  api.qaOpen=()=>readProject(path.join(app.getPath('userData'),'test.26playlist'))
-  api.qaSave=p=>store(path.join(app.getPath('userData'),'test.26playlist'),p)
+  api.qaOpen=()=>readProject(path.join(app.getPath('userData'),showcase?'showcase.26playlist':'test.26playlist'))
+  api.qaSave=p=>store(path.join(app.getPath('userData'),showcase?'showcase.26playlist':'test.26playlist'),p)
 }
 ipcMain.handle('studio',async (e,key,...args)=>{
   if(e.sender!==win.webContents||!Object.hasOwn(api,key))throw Error('无法执行该操作')
@@ -99,6 +108,6 @@ app.whenReady().then(()=>{
     if(job){e.preventDefault();win.webContents.send('exporting');return}
   })
   Menu.setApplicationMenu(Menu.buildFromTemplate([{role:'appMenu'},{role:'editMenu'},{label:'视图',submenu:[{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{role:'togglefullscreen'}]},{role:'windowMenu'}]))
-  win.loadFile(path.join(__dirname,'index.html'),{query:qa?{verify:'1',...(process.argv.includes('--quick')?{quick:'1'}:{})}:{}})
+  win.loadFile(path.join(__dirname,'index.html'),{query:qa?{verify:'1',showcase:Number(showcase),grain:Number(grainTest),...(process.argv.includes('--quick')?{quick:'1'}:{})}:{}})
 })
 app.on('window-all-closed',()=>app.quit())

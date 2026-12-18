@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'">
 <title>26playlist</title>
 <link rel="stylesheet" href="style.css">
-<script defer src="lyrics.js"></script><script defer src="spectrum.js"></script><script defer src="player.js"></script><script defer src="studio.js"></script>
+<script defer src="lyrics.js"></script><script defer src="spectrum.js"></script><script defer src="layout.js"></script><script defer src="player.js"></script><script defer src="studio.js"></script>
 </head>
 <body>
 <header>
@@ -35,6 +35,7 @@
    <div class="empty" hidden><div class="vinyl"></div><h1>从一首歌开始</h1><p>将音乐拖到这里，或从电脑中选择文件。</p><button class="cta" id="first">导入音乐</button></div>
   </div>
   <section id="editor">
+   <div id="overflow" class="error" role="alert" hidden></div>
    <div class="row cut"><h2>截取片段</h2><span id="range"></span><div class="space"></div><button id="loop" aria-pressed="false">↻ 循环片段</button><button id="previewPart">试听衔接</button><button id="single">导出本首</button></div>
    <div id="wavebox"><canvas id="wave" width="1800" height="100" title="拖动高亮选区调整起点"></canvas></div>
    <div class="row trim"><span>起点</span><button id="less" title="提前 0.1 秒">−</button><input id="start" aria-label="片段起点，分秒或秒数"><button id="more" title="推后 0.1 秒">＋</button><button id="mark" title="将当前听到的位置设为新起点">从此处开始</button><span class="weak" id="whole"></span><div class="space"></div><span>时长</span><input type="range" id="duration" aria-label="片段时长，15 至 60 秒" min="15" max="60"><output id="length"></output></div>

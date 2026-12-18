@@ -1,5 +1,10 @@
 'use strict'
 const $=id=>document.getElementById(id),api=window.studio.call
+for(const [id,x] of [['prev',deck.x-deck.skip],['play',deck.x],['next',deck.x+deck.skip]]){
+ $(id).style.left=(100*x/1920-3.425)+'%'
+}
+$('seek').style.left=100*deck.left/1920+'%'
+$('seek').style.width=100*(deck.right-deck.left)/1920+'%'
 const qa=location.search.startsWith('?verify=1')
 const empty=()=>({version:1,title:new Date().getFullYear()+' 年度歌单',author:'',match:true,tracks:[]})
 let project=empty(),selected='',active=null,clip=null,peaks=null,art=null,loadVersion=0,position=0
@@ -141,6 +146,9 @@ function rebuild(){
  const s=current();if(!s||!art)return
  const songs=included(),i=songs.indexOf(s)
  active=scene(s,project,art,clip?.audio,i<0?project.tracks.indexOf(s):i,i<0?project.tracks.length:songs.length)
+ const issues=active.layout.issues
+ $('overflow').hidden=!issues.length
+ $('overflow').textContent=issues.length?'排版空间不足，请调整「'+issues.join('、')+'」后再导出。':''
  refreshLyrics()
  const n=chars(s.note).length
  $('count').textContent=n+' / 380 字 · '+Number((n/s.duration).toFixed(1))+' 字/秒'
@@ -479,6 +487,8 @@ async function exportVideo(single=false){
  const p=structuredClone(project),list=single?p.tracks.filter(s=>s.id===selected):p.tracks.filter(s=>s.enabled)
  if(!list.length)throw Error('请先选择至少一首要导出的歌曲')
  for(const s of list){
+  const issues=preflight(s,p,s.enabled?included().length:list.length).layout.issues
+  if(issues.length)throw Error('第 '+(p.tracks.indexOf(s)+1)+' 首《'+s.title+'》的'+issues.join('、')+'超出排版空间，请调整后导出。')
   if(s.missing)throw Error(s.title+' 缺少音频，请重新定位')
   if(chars(s.note).length>380)throw Error(s.title+' 的乐评超过 380 字，请先删减')
  }
@@ -528,12 +538,88 @@ $('modal').oncancel=e=>{if(exporting){e.preventDefault();$('cancel').click()}}
 on('showFile',()=>api('reveal'))
 window.studio.closing(()=>notify('请先取消导出或等待导出完成。'))
 window.onbeforeunload=()=>{if(dirty&&!qa)api('saveDraft',project)}
+async function trialGrain(){
+ const s=current(),target=canvas(1920,1080)
+ for(const strength of [0,.01,.025]){
+  grainStrength=strength
+  await api('exportStart','grain')
+  const pcm=await api('clip',s,project.match)
+  await api('start',pcm.slice(0,96000*4))
+  for(let i=0;i<120;i++){
+   active.draw(target,2+i/30,true)
+   await api('frame',await bytes(target,'image/jpeg'))
+  }
+  await api('end');console.log('grain',strength,await api('finish'))
+ }
+ await api('qaDone',true)
+}
+async function checkLayout(assert,screen){
+ const g=canvas(1,1).getContext('2d'),last=project.tracks[3]
+ const stress={...last,titleTag:project.tracks[0].titleTag}
+ const profile=preflight(stress,project,128)
+ assert(!profile.layout.issues.length,'双标签排版检查失败')
+ const sample={...last,art:'',note:'听到Ambient的时候，我正经过河边。'.repeat(18)}
+ const image=fallback(sample)
+ const fallbackScene=scene(sample,project,image,null,101,128)
+ fallbackScene.draw(screen,5,true)
+ await api('qaImage','stress',await bytes(screen))
+ const pages=fallbackScene.pages
+ font(g,40)
+ assert(pages.every(p=>p.rows.length<=5&&p.rows.every(line=>g.measureText(line).width<=992)),'跨页文字越界')
+ const clean=s=>s.replace(/\s/g,'')
+ assert(clean(pages.flatMap(p=>p.rows).join(''))===clean(sample.note),'乐评内容丢失')
+ for(const color of ['#000000','#ffffff','#a7a7a7','#e22819']){
+  const tile=canvas(48,48),ctx=tile.getContext('2d')
+  ctx.fillStyle=color;ctx.fillRect(0,0,48,48)
+  ctx.fillStyle='#00ff18';ctx.fillRect(0,0,3,3)
+  const colors=sampleCover(tile)
+  assert(brightness(rgb(colors[3]))>220,'对比度异常')
+  if(color!=='#e22819')assert(saturation(rgb(colors[4]))<12,'中性色封面偏色')
+ }
+ const original={...last,title:'海'.repeat(120)}
+ assert(preflight(original,project,4).layout.issues.includes('歌名'),'未报告超长歌名')
+ const t=5
+ active.draw(screen,t,true)
+ const firstFrame=screen.toDataURL()
+ active.draw(screen,14,true)
+ active.draw(screen,t,true)
+ assert(firstFrame===screen.toDataURL(),'重新定位同一帧的结果不一致')
+ const movie=$('player').getBoundingClientRect()
+ for(const [id,x] of [['prev',275],['play',412],['next',549],['seek',1316]]){
+  const pt=[movie.left+movie.width*x/1920,movie.top+movie.height*960/1080]
+  const target=document.elementFromPoint(...pt)
+  assert(target?.id===id,'控件位置异常 '+id)
+ }
+ console.log('Checked color, text bounds, seek and control geometry')
+}
+
 async function checkStudio(){
  const assert=(b,m)=>{if(!b)throw Error(m)}
  const png=async(name,c)=>api('qaImage',name,await bytes(c))
  console.log('Loaded',project.tracks.length,active?.pages.length)
  assert(active&&clip,'No audio or scene')
+ const args=new URLSearchParams(location.search)
+ if(args.get('grain')==='1')return trialGrain()
  const first=current().id
+ const screen=canvas(1920,1080)
+ for(const [i,s] of project.tracks.entries()){
+  await select(s.id)
+  active.draw(screen,[3.5,4,8,5][i],true)
+  await png('track'+i,screen)
+  console.log('layout',i,active.pages.length,active.layout.title?.size,active.layout.meta.rows[0]?.map(x=>x.run.size),active.palette)
+  assert(!active.layout.issues.length,'排版失败 '+s.title)
+ }
+ await checkLayout(assert,screen)
+ await select(first)
+ if(args.get('showcase')==='1'){
+  await api('qaSave',project)
+  const started=performance.now()
+  const out=await exportVideo()
+  console.log('showcase',out,(performance.now()-started)/1000)
+  await api('qaDone',!!out)
+  return
+ }
+ project.tracks.pop();queue();rebuild()
  assert(active.lyrics?.bilingual&&active.lyrics.cues[1].sub==='你在雾气里画了一艘船','未识别双语')
  $('showLyrics').click();assert(!active.lyrics,'歌词开关未隐藏')
  $('showLyrics').click();assert(active.lyrics?.bilingual,'歌词开关未恢复')
@@ -559,6 +645,19 @@ async function checkStudio(){
  pause()
  assert(position>10.1&&position<12,'播放时钟异常 '+position)
  console.log('Checked playback and pagination',position)
+ const rect=$('player').getBoundingClientRect()
+ const click=(x,x2=x)=>api('qaClick',...[x,x2].map(px=>Math.round(rect.left+rect.width*px/1920)),Math.round(rect.top+rect.height*960/1080))
+ await click(deck.x+deck.skip)
+ await until(()=>current()===project.tracks[1]&&clip,'下一首热区失效')
+ await click(deck.x-deck.skip)
+ await until(()=>current().id===first&&clip,'上一首热区失效')
+ await click(deck.left+30,deck.left+(deck.right-deck.left)*.7)
+ await until(()=>Math.abs(position-14)<.18,'进度条拖动未命中 '+position)
+ await click(deck.x)
+ await until(()=>playing,'播放热区失效')
+ await click(deck.x)
+ await until(()=>!playing,'暂停热区失效')
+ console.log('Checked native mouse input',position)
  editTag('titleTag')
  $('tagOptions').children[1].click()
  $('tagForm').requestSubmit()

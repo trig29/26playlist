@@ -12,7 +12,7 @@ function bin(name) {
   return [path.join(root,'tools',name),path.join(homedir(),'.local/bin',name),'/opt/homebrew/bin/'+name].find(existsSync) || name
 }
 function resolve(p) {
-  if (/^demo:[012]$/.test(p)) return path.join(resources, 'demo'+p.at(-1)+'.wav')
+  if (/^demo:[0-3]$/.test(p)) return path.join(resources, 'demo'+p.at(-1)+'.wav')
   if (!path.isAbsolute(p) || !/\.(mp3|m4a|flac|wav|aac|ogg|aiff?|opus|alac|caf|wma)$/i.test(p)) throw Error('请选择本机音频文件')
   return path.normalize(p)
 }
@@ -69,11 +69,13 @@ async function inspect(p){
   return {id:randomUUID(),file:p,seconds,lyrics:await sidecar(file),title:tags.title||path.parse(file).name,artist:tags.artist||tags.album_artist||'',album:tags.album||'',date:tags.date||tags.year||'',genre:tags.genre||'',art,note:'',start:0,duration:Math.min(20,Math.floor(seconds)),enabled:true}
 }
 async function demos(){
-  const names=[['末班渡轮','南岸来信','离岸以后','2026.04.17','Dream Pop'],['Side B','June Arcade','Turn It Over','2024.08.02','Indie Rock'],['凌晨一点','折返线','夜间公路','2025.11.21','Ambient']]
-  const notes=[await fs.readFile(path.join(resources,'notes.txt'),'utf8'),'最喜欢鼓手在最后一段抢进来的那半拍。跑步的时候放这首，总会忍不住提前冲刺。','这一年写了很多次开头。最后真正写完的那一晚，耳机里一直循环着这段钢琴。键盘的敲击声落在两个音符中间，听着刚好也像是伴奏。第二天醒来，电脑还亮着，窗外的树已经被积雪压弯了腰。我把最后一段从头读了一遍，突然觉得可以交稿了。']
+  const names=[['末班渡轮','南岸来信','离岸以后','2026.04.17','Dream Pop'],['Side B','June Arcade','Turn It Over','2024.08.02','Indie Rock'],['凌晨一点','折返线','夜间公路','2025.11.21','Ambient'],
+    ['Midnight Ferry Across the Harbor (Live at Blue Note Tokyo, 2026 Remaster)','The South Shore Collective feat. Haruka Sato & Midnight Ensemble','Postcards From the Quiet Terminal (Deluxe Anniversary Edition)','2026.10.16','Ambient Pop']]
+  const notes=[await fs.readFile(path.join(resources,'notes.txt'),'utf8'),'最喜欢鼓手在最后一段抢进来的那半拍。跑步的时候放这首，总会忍不住提前冲刺。','交稿那晚，电脑上的时间停在01:17 AM。原本只想找一首Ambient当背景，听着听着却停了笔。那段带点lo-fi底噪的钢琴，正好填上了键盘声的间隙。再抬头，窗外的树已经被雪压弯了腰。',
+    '每次听这段现场，我都会把音量调大一点。开头几乎听不见的琴声慢慢靠近，像船从雾里驶出来。等低音落下，才发现自己一直屏着呼吸。冬天的歌单就这样有了最后一首。']
   return Promise.all(names.map(async ([title,artist,album,date,genre],i)=>({
-    id:randomUUID(),file:'demo:'+i,lyrics:await sidecar(resolve('demo:'+i)),title,artist,album,date,genre,note:notes[i],seconds:62,duration:20,start:0,enabled:true,
-    ...(i===0?{albumTag:{text:'Best Album Pick',color:'#ffda89'}}:i===1?{titleTag:{text:'On Repeat',color:'#ffc2b5'}}:{}),
+    id:'harbor-26-'+i,file:'demo:'+i,lyrics:await sidecar(resolve('demo:'+i)),title,artist,album,date,genre,note:notes[i],seconds:62,duration:i===3?25:20,start:0,enabled:true,
+    ...(i===0?{titleTag:{text:'年度私藏',color:'#aedcfc'},albumTag:{text:'Best Album Pick',color:'#ffda89'}}:i===1?{titleTag:{text:'On Repeat',color:'#ffc2b5'}}:i===3?{albumTag:{text:'Hidden Gem',color:'#cfc0ff'}}:{}),
     art:'data:image/svg+xml;base64,'+(await fs.readFile(path.join(resources,'cover'+i+'.svg'))).toString('base64')
   })))
 }

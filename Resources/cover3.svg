@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="960" viewBox="0 0 600 600">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#b6ceda"/><stop offset="1" stop-color="#fff3db"/></linearGradient>
+ <linearGradient id="water" x2="0" y2="1"><stop stop-color="#a0bbc6"/><stop offset="1" stop-color="#507b92"/></linearGradient>
+ <pattern id="lines" width="1" height="8" patternUnits="userSpaceOnUse"><path stroke="#f4f2dc" stroke-width="3" d="M0 1h1"/></pattern>
+ <clipPath id="arch"><path d="M68 510V272a232 232 0 0 1 464 0v238Z"/></clipPath>
+</defs>
+<rect width="600" height="600" fill="#f6f2e8"/>
+<g clip-path="url(#arch)">
+ <rect width="600" height="350" fill="url(#sky)"/>
+ <circle cx="377" cy="222" r="84" fill="#fff9e7"/>
+ <path fill="#c4d1cf" d="M0 330q70-55 131-42l52-15 128 39 77 5 98-46 114-15v100H0Z"/>
+ <path fill="#8ba7b2" d="m0 268 118 32 65 8 114 34 143-9 73-21 87-8v50H0Z"/>
+ <path fill="url(#water)" d="M0 346h600v164H0Z"/>
+ <path fill="url(#lines)" d="m343 346 70 0-32 12 49 8-42 9 36 12-60 9 47 10-5 18-56 25 16 17-49 6 33-24-20-22 48-9-33-17 32-14-47-13 40-10Z"/>
+ <path d="M47 359h218m33 32H128m302-9h105M259 450h47m92 17h102" stroke="#dae4df" stroke-width="2"/>
+ <g fill="#305166"><path d="M150 363h112l-19 12h-81Z"/><path fill="#fffcf1" d="M167 350h73l5 13h-81Z"/><path d="M205 333h2v22h-2zm-29 21h55v4h-55z"/><path d="M186 341h12v10h-12z" fill="#bc653e"/></g>
+ <path d="M144 376h95m-122 7h94m-98 6h39" stroke="#f4ebd4" stroke-width="2"/>
+ <path d="M151 191q11-2 17 6 4-11 19-12m23 26q6-2 14 5 1-7 12-10m-38-49q12-2 18 6 6-11 18-12" stroke="#48677b" stroke-width="2.5" fill="none"/>
+</g>
+<g fill="#234457"><text x="64" y="558" font-family="Georgia,serif" font-size="37" font-style="italic">The Quiet Terminal</text>
+<text x="534" y="554" text-anchor="end" font-family="monospace" font-size="13" letter-spacing="2">S.S.C. / 04</text></g>
+</svg>

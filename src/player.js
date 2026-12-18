@@ -5,12 +5,19 @@ const clamp=(n,a,b)=>Math.max(a,Math.min(n,b)),chars=t=>Array.from(t)
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16))
 const hex=a=>"#"+a.map(v=>clamp(Math.round(v),0,255).toString(16).padStart(2,"0")).join("")
 const mix=(a,b,t)=>a.map((x,i)=>x*(1-t)+b[i]*t)
+const brightness=c=>.2126*c[0]+.7152*c[1]+.0722*c[2]
+const saturation=c=>Math.max(...c)-Math.min(...c)
 function palette(main,accent){
- const dark=mix(main,[6,10,14],.76)
- const peak=Math.max(...main,1),lit=main.map(v=>v*155/peak)
- const tint=mix(accent,[255,251,242],.51)
- const lum=.2126*tint[0]+.7152*tint[1]+.0722*tint[2]
- return [hex(dark),hex(lit),hex(mix(accent,main,.19)),hex(mix(tint,[255,251,242],clamp((218-lum)/Math.max(1,251-lum),0,1)))]
+ const white=[255,252,245],base=[6,10,17]
+ function lift(c,target){
+  const y=brightness(c)
+  return mix(c,white,clamp((target-y)/Math.max(1,brightness(white)-y),0,1))
+ }
+ const dark=mix(main,base,.81)
+ const mid=main.map(v=>v*148/Math.max(1,...main))
+ const gloss=lift(mix(accent,white,.1),158)
+ const vivid=brightness(gloss)>215?mix(gloss,base,.15):gloss
+ return [hex(dark),hex(mid),hex(mix(accent,main,.38)),hex(lift(mix(vivid,white,.42),224)),hex(vivid)]
 }
 function sampleCover(pic){
  const tile=document.createElement("canvas");tile.width=tile.height=48
@@ -24,11 +31,19 @@ function sampleCover(pic){
  }
  const bins=Array.from(map.values(),v=>({n:v[3],col:v.slice(0,3).map(x=>x/v[3])}))
  if(!bins.length)throw Error("封面为空，请换一张图片。")
- const saturation=c=>Math.max(...c)-Math.min(...c)
- const weight=v=>v.n**.72*(.25+saturation(v.col)/130)*(.35+Math.max(...v.col)/255)
- const main=bins.sort((a,b)=>weight(b)-weight(a))[0].col
- const diff=v=>Math.hypot(...v.col.map((x,i)=>x-main[i]))*Math.sqrt(weight(v))
- return palette(main,bins.sort((a,b)=>diff(b)-diff(a))[0].col)
+ const count=bins.reduce((n,v)=>n+v.n,0)
+ const vivid=bins.filter(v=>v.n>=count*.014&&saturation(v.col)>=26)
+ const chroma=vivid.reduce((n,v)=>n+v.n,0)
+ if(chroma<count*.09){
+  const total=bins.reduce((sum,v)=>sum+brightness(v.col)*v.n,0)/count
+  return palette([total*.44+12,total*.46+16,total*.49+21],[208,210,207])
+ }
+ const dominant=v=>v.n**.84*(.32+saturation(v.col)/160)
+ const main=vivid.sort((a,b)=>dominant(b)-dominant(a))[0].col
+ const score=v=>Math.sqrt(v.n)*saturation(v.col)**.55*(brightness(v.col)/155)**1.7
+ let accent=vivid.sort((a,b)=>score(b)-score(a))[0].col
+ if(main[0]>main[1]*1.7&&main[0]>main[2]*1.7)accent=mix(main,[255,167,185],.54)
+ return palette(main,accent)
 }
 function background(v,t,s){
  const g=v.bg,p=s.palette,a=t*.29*controls.speed+s.seed*.06283,b=t*.19*controls.speed+s.seed*.06283
@@ -50,34 +65,45 @@ function background(v,t,s){
 
 
 function canvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
-function font(g,size,w=400){g.font=w+' '+size+'px -apple-system, "PingFang SC","Microsoft YaHei",sans-serif'}
 function line(g,x,y,x1,y1,color,width=2){
  g.strokeStyle=color;g.lineWidth=width;g.lineCap='round';g.beginPath();g.moveTo(x,y);g.lineTo(x1,y1);g.stroke()
 }
-function text(g,txt,x,y,size,color='#fffdf6',weight=400,width=Infinity){
- font(g,size,weight);g.textBaseline='middle';g.fillStyle=color
- if(Number.isFinite(width))g.fillText(txt,x,y,width);else g.fillText(txt,x,y)
+const font=Layout.type
+function text(g,txt,x,y,size,color='#fffdf6',weight=400){
+ font(g,size,weight);g.textBaseline='middle';g.fillStyle=color;g.fillText(txt,x,y)
 }
-function circle(g,x,y,r,color){g.fillStyle=color;g.beginPath();g.arc(x,y,r,0,TAU);g.fill()}
+function digits(g,str,x,y,size,color,weight=500,right=false){
+ font(g,size,weight)
+ const slot=g.measureText('0').width
+ const parts=chars(str).map(ch=>[ch,/\d/.test(ch)?slot:g.measureText(ch).width])
+ const width=parts.reduce((w,p)=>w+p[1],0)
+ if(right)x-=width
+ g.save();g.textAlign='center'
+ for(const [ch,w] of parts){text(g,ch,x+w/2,y,size,color,weight);x+=w}
+ g.restore()
+ return width
+}
 function lines(g,str,width){
- const result=[];let row=''
- for(const ch of chars(str)){
-  if(ch==='\n'){result.push(row);row='';continue}
-  if(g.measureText(row+ch).width>width&&row){
-   let carry=''
-   if(/[，。、！？：；”’》）,.!?]/u.test(ch)||/[《（“‘]$/u.test(row)){
-    const a=chars(row);carry=a.pop();row=a.join('')
+ const result=[]
+ for(const paragraph of Layout.spacing(str).split('\n')){
+  const a=Layout.clusters(paragraph)
+  if(!a.length)result.push('')
+  for(let i=0;i<a.length;){
+   let j=i+1,cut=0
+   while(j<=a.length&&g.measureText(a.slice(i,j).join('')).width<=width){
+    if(Layout.canBreak(a[j-1],a[j]))cut=j
+    j++
    }
-   result.push(row);row=carry
+   const end=j>a.length?a.length:cut||Math.max(i+1,j-1)
+   result.push(a.slice(i,end).join('').trim());i=end
   }
-  row+=ch
  }
- if(row||!result.length)result.push(row)
  return result
 }
+function circle(g,x,y,r,color){g.fillStyle=color;g.beginPath();g.arc(x,y,r,0,TAU);g.fill()}
 function pagesFor(g,note,seconds){
  font(g,40)
- const src=chars(note.trim().replace(/\r/g,'').replace(/\n{2,}/g,'\n'))
+ const src=Layout.clusters(note.trim().replace(/\r/g,'').replace(/\n{2,}/g,'\n'))
  const result=[]
  while(src.length){
   const rest=src.join('')
@@ -86,9 +112,13 @@ function pagesFor(g,note,seconds){
   let best=-1,cost=Infinity
   for(let i=1;i<=Math.min(110,src.length-1);i++){
    const c=Math.abs(target-i)+(/[。！？.!?…\n]/.test(src[i-1])?0:/[，；,、]/.test(src[i-1])?6:15)+(/[。，！？、”’）]/.test(src[i])?28:0)
-   if(c<cost&&lines(g,src.slice(0,i).join('').trim(),992).length<=5){cost=c;best=i}
+   if(c<cost&&Layout.canBreak(src[i-1],src[i])&&lines(g,src.slice(0,i).join('').trim(),992).length<=5){cost=c;best=i}
   }
-  result.push(src.splice(0,Math.max(1,best)).join(''))
+  if(best<0){
+   best=Math.min(95,src.length)
+   while(best>1&&lines(g,src.slice(0,best).join(''),992).length>5)best--
+  }
+  result.push(src.splice(0,best).join(''))
  }
  if(!result.length)result.push('')
  let pos=0
@@ -104,7 +134,10 @@ function fallback(s){
  g.fillStyle=gradient;g.fillRect(0,0,840,840)
  for(let i=0;i<36;i++){g.strokeStyle='#ffffff47';g.lineWidth=2;g.beginPath();g.arc(580,670,i*12+85,0,TAU);g.stroke()}
  circle(g,580,670,76,'#ffe2b4');circle(g,580,670,12,'#182a33')
- text(g,s.title,48,105,72,'#ffffff',650,750);text(g,s.artist,50,193,38,'#ffffffcd',500,750)
+ const name=Layout.fit(g,s.title,744,650,Layout.sizes(72,44),Layout.sizes(40,18))
+ const by=Layout.fit(g,s.artist,744,500,Layout.sizes(38,26),Layout.sizes(26,18))
+ paintRun(g,name,48,57,'#ffffff')
+ paintRun(g,by,50,88+(name?.height||0),'#ffffffcd')
  return c
 }
 async function artwork(s){
@@ -121,108 +154,126 @@ function pcmView(pcm){
  for(let i=0;i<pcm.length;i++)data[i%2][i>>1]=pcm[i]/32768
  return {data,rate:48000,loop:false}
 }
+const deck={x:412,y:960,skip:137,left:930,right:1702}
 function controlsLayer(g,accent){
  for(const d of [-1,1]){
-  g.save();g.translate(284+d*137,960);g.scale(d,1)
-  g.lineWidth=4.4;g.lineJoin='round';g.strokeStyle='#fffaf3';g.beginPath();g.moveTo(-17,-20);g.lineTo(13,0);g.lineTo(-17,20);g.closePath();g.stroke();line(g,21,-20,21,20,'#fffaf3',4.4);g.restore()
+  g.save();g.translate(deck.x+d*deck.skip,deck.y);g.scale(d,1)
+  g.lineWidth=4;g.lineJoin='round';g.strokeStyle='#fffaf3';g.beginPath();g.moveTo(-17,-20);g.lineTo(13,0);g.lineTo(-17,20);g.closePath();g.stroke();line(g,21,-20,21,20,'#fffaf3',4);g.restore()
  }
- g.save();g.shadowBlur=15;g.shadowColor='#050e18a8';circle(g,284,960,61,'#121416');g.restore()
- for(let i=60;i>32;i-=4){g.beginPath();g.arc(284,960,i,0,TAU);g.strokeStyle=i===60?'#ffffff75':'#ffffff23';g.lineWidth=1.6;g.stroke()}
- circle(g,284,960,34,accent)
+ g.save();g.translate(deck.x,deck.y)
+ g.save();g.shadowBlur=20;g.shadowOffsetY=5;g.shadowColor='#050e18a8';circle(g,0,0,62,'#101316');g.restore()
+ for(let i=61;i>33;i-=3){
+  g.beginPath();g.arc(0,0,i,0,TAU);g.strokeStyle=i===61?'#ffffff72':'#ffffff27';g.lineWidth=i===61?1.7:1;g.stroke()
+ }
+ circle(g,0,0,35,'#050a12');circle(g,0,0,34,accent)
+ g.restore()
+}
+let shine
+function turntable(g,t,playing){
+ if(!shine){
+  shine=canvas(128,128)
+  const k=shine.getContext('2d'),grad=k.createConicGradient(0,64,64)
+  for(const center of [.25,.75]){
+   grad.addColorStop(center-.105,'#ffffff00');grad.addColorStop(center-.035,'#ffffff12')
+   grad.addColorStop(center,'#ffffff55');grad.addColorStop(center+.045,'#ffffff0e')
+   grad.addColorStop(center+.105,'#ffffff00')
+  }
+  k.fillStyle=grad;k.beginPath();k.arc(64,64,60,0,TAU);k.arc(64,64,35,0,TAU,true);k.fill('evenodd')
+ }
+ g.save();g.translate(deck.x,deck.y)
+ g.save();g.rotate(t*.35-.7);g.drawImage(shine,-64,-64);g.restore()
+ if(playing){for(const x of [-9,9])line(g,x,-13,x,13,'#13212c',8)}
+ else{g.fillStyle='#13212c';g.beginPath();g.moveTo(-10,-16);g.lineTo(16,0);g.lineTo(-10,16);g.fill()}
+ g.restore()
 }
 function badgeInk(color){
  const lum=rgb(color).reduce((v,c,i)=>v+[.2126,.7152,.0722][i]*(c<=10?c/3294.6:((c/255+.055)/1.055)**2.4),0)
  return lum>.18?'#091016':'#ffffff'
 }
-function badge(g,tag,x,y,large){
- const size=large?25:22,h=large?46:39,px=large?19:14
- font(g,size,600)
- const w=Math.min(large?376:278,Math.ceil(g.measureText(tag.text).width)+2*px)
- if(x!=null){
-  g.fillStyle=tag.color;g.beginPath();g.roundRect(x,y-h/2,w,h,11);g.fill()
-  text(g,tag.text,x+px,y+1,size,badgeInk(tag.color),600,w-2*px)
+function paintRun(g,run,x,top,color,numeric=false){
+ if(!run)return
+ const {rows,size,weight,badge}=run
+ const step=size*1.16,area=run.height-(run.below?badge.h+6:0)
+ const first=top+(area-(run.extra||0))/2-(rows.length-1)*step/2
+ const baseline=n=>first+n*step+(n===rows.length-1?(run.extra||0)/2:0)
+ rows.forEach((r,n)=>(numeric?digits:text)(g,r,x,baseline(n),size,color,weight))
+ if(badge){
+  const {tag,w,h,px}=badge
+  const left=run.below?x:x+run.widths.at(-1)+run.gap
+  const y=run.below?top+run.height-h/2:baseline(rows.length-1)
+  g.save();g.beginPath();g.roundRect(left,y-h/2,w,h,8)
+  g.shadowBlur=5;g.shadowOffsetY=2;g.shadowColor='#07182936';g.fillStyle=tag.color;g.fill()
+  g.shadowColor='transparent'
+  const edge=g.createLinearGradient(0,y-h/2,0,y+h/2)
+  edge.addColorStop(0,'#ffffff7a');edge.addColorStop(1,'#ffffff0a')
+  g.strokeStyle=edge;g.lineWidth=1.3;g.stroke()
+  text(g,badge.run.rows[0],left+px,y+.6,badge.run.size,badgeInk(tag.color),600)
+  g.restore()
  }
- return w
 }
 function coverLayer(art,hasLyrics){
- const side=hasLyrics?512:616,x=412-side/2,y=hasLyrics?180:205
+ const side=hasLyrics?520:616,x=412-side/2,y=hasLyrics?172:198
  const layer=canvas(1920,1080),g=layer.getContext('2d')
  const shade=g.createLinearGradient(0,0,0,1080)
- shade.addColorStop(0,'#050d182c');shade.addColorStop(.35,'#050d1809');shade.addColorStop(1,'#07132486')
+ shade.addColorStop(0,'#050d1844');shade.addColorStop(.35,'#050d180f');shade.addColorStop(1,'#07132491')
  g.fillStyle=shade;g.fillRect(0,0,1920,1080)
- const veil=g.createLinearGradient(300,0,1480,0);veil.addColorStop(0,'#09142300');veil.addColorStop(1,'#06121d48')
+ const veil=g.createLinearGradient(300,0,1480,0);veil.addColorStop(0,'#09142300');veil.addColorStop(1,'#06121d5a')
  g.fillStyle=veil;g.fillRect(0,0,1920,1080)
- g.save();g.shadowBlur=60;g.shadowOffsetY=24;g.shadowColor='#020b165e';g.fillStyle='#081419'
- g.beginPath();g.roundRect(x,y,side,side,19);g.fill();g.clip();g.drawImage(art,x,y,side,side);g.restore()
- g.beginPath();g.roundRect(x,y,side,side,19);g.strokeStyle='#ffffff24';g.lineWidth=2;g.stroke()
+ g.save();g.beginPath();g.roundRect(x,y,side,side,18);g.fillStyle='#081419'
+ for(const [blur,dy,color] of [[65,22,'#020b1660'],[12,5,'#030b194f']]){
+  g.shadowBlur=blur;g.shadowOffsetY=dy;g.shadowColor=color;g.fill()
+ }
+ g.shadowColor='transparent';g.clip();g.drawImage(art,x,y,side,side)
+ const edge=g.createLinearGradient(0,y,0,y+side)
+ edge.addColorStop(0,'#ffffff55');edge.addColorStop(1,'#ffffff0a')
+ g.strokeStyle=edge;g.lineWidth=2.4;g.stroke();g.restore()
  return layer
 }
-function frameLayer(s,project,accent,idx,total){
+function frameLayer(s,layout,palette,idx,total){
  const layer=canvas(1920,1080),g=layer.getContext('2d')
- ;[18,36,48,29,14].forEach((h,i)=>line(g,107+i*14,88-h/2,107+i*14,88+h/2,accent,8))
- text(g,project.title||'年度歌单',193,88,34,'#fffaf3',600,840)
- if(project.author)text(g,project.author,1070,88,26,'#ffffffbd',500,480)
- text(g,pad(idx+1),1662,88,38,accent,600,64);text(g,'/',1738,88,28,'#ffffff80')
- text(g,pad(total),1770,88,32,'#ffffffd9',500,65)
- controlsLayer(g,accent)
- text(g,clock(s.duration),1734,960,32,'#ffffffd4',500)
+ ;[18,36,48,29,14].forEach((h,i)=>line(g,108+i*14,88-h/2,108+i*14,88+h/2,'#fffaf3',8))
+ const {header,by}=layout
+ if(header)paintRun(g,header,193,88-header.height/2,'#fffaf3')
+ const totalWidth=digits(g,pad(total),1816,88,32,'#ffffffd9',500,true)
+ const slash=1816-totalWidth-32
+ text(g,'/',slash-5,88,28,'#ffffff80')
+ const currentWidth=digits(g,pad(idx+1),slash-32,88,38,palette[3],600,true)
+ if(by)paintRun(g,by,slash-96-currentWidth-Math.max(...by.widths),88-by.height/2,'#ffffffbd')
+ controlsLayer(g,palette[4])
+ digits(g,clock(s.duration),1816,960,32,'#ffffffd4',500,true)
  return layer
 }
-function infoLayer(s,pages,accent){
- const layer=canvas(1920,1080),g=layer.getContext('2d'),x=818
- const title=s.title||'未命名曲目',tag=s.titleTag,albumTag=s.albumTag
- const maxTitle=996-(tag?badge(g,tag,null,0,true)+26:0)
- font(g,84,650)
- const titleWidth=Math.min(maxTitle,g.measureText(title).width)
- text(g,title,x,229,84,'#fffaf3',650,maxTitle)
- if(tag)badge(g,tag,x+titleWidth+26,230,true)
- text(g,s.artist||'未知音乐家',x,328,44,accent,500,622)
- const fields=[['专辑',s.album||(albumTag?'未填写专辑':'')],['发行日期',s.date],['音乐风格',s.genre]].filter(v=>v[1])
- const tagW=albumTag?badge(g,albumTag,null,0,false)+16:0
- const others=fields.length-1
- font(g,36,500)
- const albumWidth=albumTag?Math.min(996-others*244,Math.max(996/fields.length,Math.min(360,g.measureText(fields[0][1]).width)+tagW+44)):0
- const fieldWidth=albumTag?(996-albumWidth)/Math.max(1,others):996/Math.max(fields.length,1)
- let col=x
- fields.forEach(([label,value],i)=>{
-  const tagged=i===0&&albumTag
-  const span=tagged?albumWidth:fieldWidth
-  const available=span-(i===others?0:44)-(tagged?tagW:0)
-  if(i)line(g,col-22,394,col-22,478,'#ffffff40',1.4)
-  text(g,label,col,408,26,'#e4ecf1c7',500)
-  font(g,36,500)
-  const width=g.measureText(value).width
-  if(width<=available)text(g,value,col,461,36,'#fffaf3',500,available)
-  else{
-   const mid=Math.ceil(chars(value).length/2)
-   text(g,chars(value).slice(0,mid).join(''),col,446,26,'#fffaf3',500,available)
-   text(g,chars(value).slice(mid).join(''),col,477,26,'#fffaf3',500,available)
-  }
-  if(tagged)badge(g,albumTag,col+Math.min(width,available)+16,461,false)
-  col+=span
+function infoLayer(layout,pages,accent){
+ const layer=canvas(1920,1080),g=layer.getContext('2d')
+ const {title,artist,top,yArtist,yMeta,meta}=layout
+ paintRun(g,title,816,top,'#fffaf3')
+ paintRun(g,artist,816,yArtist,accent)
+ let y=yMeta
+ meta.rows.forEach((row,j)=>{
+  let x=816
+  const h=meta.heights?.[j]??meta.height
+  row.forEach(({label,run,w,caption},i)=>{
+   const gap=caption?32:44
+   if(i)line(g,x-gap/2,y+4,x-gap/2,y+h-4,'#ffffff40',1.4)
+   text(g,label,x,y+(caption?h/2:13),caption?22:25,'#e4ecf1c7',500)
+   paintRun(g,run,x+(caption||0),y+(h-run.height+(caption?0:38))/2,'#fffaf3',label==='发行日期')
+   x+=w+gap
+  })
+  y+=h+12
  })
- line(g,x,525,1814-(pages.length>1?Math.min(540,pages.length*47)+16:0),525,'#ffffff50',1.6)
+ line(g,816,525,1816-(pages.length>1?Math.min(540,pages.length*47)+16:0),525,'#ffffff50',1.6)
  return layer
 }
 function ease(n){n=clamp(n,0,1);return n*n*(3-2*n)}
-function prepareLyrics(g,track){
+function prepareLyrics(g,track,issues){
  const data=Lyrics.clip(track)
  if(!data)return null
  const {cues,bilingual}=data
  // Keep wrapping and font measurement outside the frame loop.
  function fit(value,primary){
-  const weight=primary?600:450,normal=primary?37:30
-  font(g,normal,weight)
-  const width=g.measureText(value).width
-  if(width<=670)return {size:normal,rows:[value],weight}
-  if(width<815)return {size:Math.floor(normal*670/width),rows:[value],weight}
-  const parts=chars(value)
-  let split=Math.round(parts.length/2)
-  for(let i=0;i<Math.min(14,split);i++){
-   const br=[split-i,split+i].find(n=>/[ ，、。！？,.!?]/u.test(parts[n-1]))
-   if(br&&br>=parts.length*.32&&br<=parts.length*.68){split=br;break}
-  }
-  return {size:primary?30:26,rows:[parts.slice(0,split).join('').trim(),parts.slice(split).join('').trim()],weight}
+  const run=Layout.fit(g,value,674,primary?600:450,primary?[37,35,33,31]:[30,28,26],primary?[30,28,26,24]:[26,24,22,20])
+  if(!run&&!issues.includes('歌词'))issues.push('歌词')
+  return run||{rows:[],size:24,weight:500}
  }
  const blocks=cues.map((c,i)=>{
   if(!c.main)return null
@@ -242,11 +293,19 @@ function prepareLyrics(g,track){
   const tail=Math.min(150,((cues[i+1]?.ms??Infinity)-cues[i].ms)*.42)
   const progress=playing&&cues[i].ms>0?ease((now-cues[i].ms+lead)/(lead+tail)):1
   const opacity=playing?out*ease((t-.2)/.44):1
-  g.save();g.textAlign='center';g.shadowColor='#040c14a8';g.shadowBlur=9;g.shadowOffsetY=2
+  g.save()
+  g.globalAlpha=opacity*(prior&&current?1:current?progress:prior?1-progress:0)
+  if(g.globalAlpha>0){
+   g.save();g.translate(412,784);g.scale(435,137)
+   const shade=g.createRadialGradient(0,0,0,0,0,1)
+   shade.addColorStop(0,'#050b1260');shade.addColorStop(.6,'#050b1240');shade.addColorStop(1,'#050b1200')
+   g.fillStyle=shade;g.fillRect(-1,-1,2,2);g.restore()
+  }
+  g.textAlign='center';g.shadowColor='#040c14a8';g.shadowBlur=9;g.shadowOffsetY=2
   function print(row,y,alpha,color){
    if(!row||alpha<=0)return
    g.globalAlpha=opacity*alpha
-   row.rows.forEach((value,n)=>text(g,value,412,y+(n-(row.rows.length-1)/2)*(row.size+6),row.size,color,row.weight,678))
+   row.rows.forEach((value,n)=>text(g,value,412,y+(n-(row.rows.length-1)/2)*(row.size+6),row.size,color,row.weight))
   }
   function drawBlock(block,alpha,dy){
    if(!block||alpha<=0)return
@@ -254,13 +313,13 @@ function prepareLyrics(g,track){
    const middle=block.sub?779:772
    const center=middle+dy+(block.main.rows.length-1)*9-((block.sub?.rows.length||1)-1)*8
    print(block.main,center-gap/2,alpha,'#fffdf8')
-   print(block.sub,center+gap/2,alpha*(bilingual?.84:.55),'#f2f6fa')
+   print(block.sub,center+gap/2,alpha*(bilingual?.86:.62),'#f2f6fa')
   }
   const roll=!bilingual&&prior?.sub&&current&&prior.main.rows.length===1&&prior.sub.rows.length===1&&current.main.rows.length===1&&(!current.sub||current.sub.rows.length===1)
   if(roll&&progress<1){
    print(prior.main,752-30*progress,1-progress,'#fffdf8')
-   print({...current.main,size:30+7*progress},806-(current.sub?54:34)*progress,.55+.45*progress,'#fffdf8')
-   print(current.sub,828-22*progress,.55*progress,'#f2f6fa')
+   print({...current.main,size:prior.sub.size+(current.main.size-prior.sub.size)*progress,weight:progress<.5?450:600},806-(current.sub?54:34)*progress,.62+.38*progress,'#fffdf8')
+   print(current.sub,828-22*progress,.62*progress,'#f2f6fa')
   }else{
    drawBlock(prior,Math.max(0,1-1.8*progress),-8*progress)
    drawBlock(current,Math.max(0,1.8*progress-.8),8*(1-progress))
@@ -301,19 +360,41 @@ function reviewFrame(g,pages,i,t,playing,accent,out){
   if(!row)continue
   const fade=ease(Math.abs(u))
   g.globalAlpha=out*fade*(playing&&a===0&&a===b?ease((t-.55)/.65):1)
-  text(g,row,818,590+n*64+Math.sign(u)*6*(1-fade),40,'#fffdf7',400,994)
+  text(g,row,816,590+n*64+Math.sign(u)*6*(1-fade),40,'#fffdf7',400)
  }
 }
 
+function preflight(s,project,total){
+ const g=canvas(1,1).getContext('2d')
+ const layout=Layout.compute(g,s,project,total)
+ const lyrics=prepareLyrics(g,s,layout.issues)
+ return {layout,lyrics}
+}
+let grainStrength=0,grainTile
+function grain(g,strength){
+ if(!strength)return
+ if(!grainTile){
+  grainTile=canvas(256,256)
+  const ctx=grainTile.getContext('2d'),data=ctx.createImageData(256,256)
+  let seed=26
+  for(let i=0;i<data.data.length;i+=4){
+   seed=(Math.imul(seed,1664525)+1013904223)>>>0
+   const n=seed>>>24
+   data.data.set([n,n,n,255],i)
+  }
+  ctx.putImageData(data,0,0)
+ }
+ g.save();g.globalAlpha=strength;g.fillStyle=g.createPattern(grainTile,'repeat');g.fillRect(0,0,1920,1080);g.restore()
+}
 function scene(s,project,art,audio,idx,total){
  const small=canvas(192,108),bg=small.getContext('2d'),temp=canvas(1,1).getContext('2d')
- const pages=pagesFor(temp,s.note,s.duration),palette=sampleCover(art),accent=palette[3]
+ const pages=pagesFor(temp,s.note,s.duration),palette=sampleCover(art),accent=palette[4]
  const skin={palette,seed:chars(s.id).reduce((a,x)=>a+x.charCodeAt(0),0)%100}
- const lyrics=prepareLyrics(temp,s)
- const cover=coverLayer(art,!!lyrics),layer=frameLayer(s,project,accent,idx,total),info=infoLayer(s,pages,accent)
+ const {layout,lyrics}=preflight(s,project,total)
+ const cover=coverLayer(art,!!lyrics),layer=frameLayer(s,layout,palette,idx,total),info=infoLayer(layout,pages,palette[3])
  const spectrum=audio?makeSpectrum(audio):null
  function base(g,t){
-  background({bg},t,skin);g.drawImage(small,0,0,1920,1080);g.drawImage(cover,0,0)
+  background({bg},t,skin);g.drawImage(small,0,0,1920,1080);grain(g,grainStrength);g.drawImage(cover,0,0)
  }
  // Keep only the outgoing artwork and gradient, never the old track's PCM.
  function endpoint(){
@@ -339,24 +420,30 @@ function scene(s,project,art,audio,idx,total){
   g.globalAlpha=alpha;g.translate(0,12*(1-alpha));g.drawImage(info,0,0)
   if(spectrum){
    const levels=spectrum(t)
-   const fill=g.createLinearGradient(0,276,0,352)
-   fill.addColorStop(0,'#ffffff');fill.addColorStop(.5,accent);fill.addColorStop(1,accent+'99')
+   const bottom=Math.min(layout.yMeta-16,layout.yArtist+(layout.artist?.height||50)/2+28)
+   const fill=g.createLinearGradient(0,bottom-80,0,bottom)
+   fill.addColorStop(0,'#ffffff');fill.addColorStop(.5,accent);fill.addColorStop(1,accent+'66')
    levels.forEach((v,j)=>{
-    const x=1496+12*j
-    line(g,x,351,x,351-0.1-84*v,fill,7)
+    const x=1499+12*j
+    g.globalAlpha=alpha*(v<.015?.22:1)
+    line(g,x,bottom,x,bottom-.1-80*v,fill,7)
    })
+   g.globalAlpha=alpha
   }
   reviewFrame(g,pages,i,t,playing,accent,out)
   g.restore()
   lyrics?.draw(g,t,playing,out)
-  if(playing){for(const x of [275,293])line(g,x,947,x,973,'#162026',9)}
-  else{g.fillStyle='#162026';g.beginPath();g.moveTo(274,944);g.lineTo(300,960);g.lineTo(274,976);g.fill()}
-  text(g,clock(t),510,960,32,'#fffdf8',500)
-  const head=640+1050*f
-  line(g,640,960,1690,960,'#ffffff48',8)
-  line(g,640,960,head,960,accent,8)
-  circle(g,head,960,17,accent+'38');circle(g,head,960,10,'#fffdf4')
+  turntable(g,t,playing)
+  digits(g,clock(t),816,960,32,'#fffdf8')
+  const head=deck.left+(deck.right-deck.left)*f
+  line(g,deck.left,960,deck.right,960,'#ffffff48',5)
+  if(f>0){
+   const progress=g.createLinearGradient(deck.left,0,head,0)
+   progress.addColorStop(0,accent);progress.addColorStop(.78,accent);progress.addColorStop(1,'#fffdf4')
+   line(g,deck.left,960,head,960,progress,5)
+  }
+  circle(g,head,960,13,accent+'40');circle(g,head,960,6,'#fffdf4')
   return i
  }
- return {draw,pages,endpoint,lyrics}
+ return {draw,pages,endpoint,lyrics,layout,palette}
 }
