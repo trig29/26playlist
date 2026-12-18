@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'">
 <title>26playlist</title>
 <link rel="stylesheet" href="style.css">
-<script defer src="timeline.js"></script><script defer src="lyrics.js"></script><script defer src="spectrum.js"></script><script defer src="layout.js"></script><script defer src="motion.js"></script><script defer src="player.js"></script><script defer src="wall.js"></script><script defer src="lyric-match.js"></script><script defer src="batch.js"></script><script defer src="catalog-ui.js"></script><script defer src="studio.js"></script><script defer src="lookup.js"></script>
+<script defer src="timeline.js"></script><script defer src="lyrics.js"></script><script defer src="spectrum.js"></script><script defer src="layout.js"></script><script defer src="motion.js"></script><script defer src="player.js"></script><script defer src="wall.js"></script><script defer src="lyric-match.js"></script><script defer src="match-state.js"></script><script defer src="batch.js"></script><script defer src="catalog-ui.js"></script><script defer src="studio.js"></script><script defer src="lookup.js"></script>
 </head>
 <body>
 <header>
@@ -26,10 +26,9 @@
   </section>
   <div class="row queueHead"><h2>曲目</h2><span id="summary"></span><div class="space"></div><button id="add" class="mint">＋ 导入音乐</button></div>
   <div class="row" id="batchBar" hidden>
-   <button id="batchStart" title="用歌名和音乐家查询四个在线来源，自动补全所有缺歌词的曲目，包括未勾选的歌曲">批量匹配歌词</button>
-   <button id="batchReview" hidden>核对歌词</button>
+   <button id="batchStart" title="一键补全所有未核对曲目中尚未匹配的歌词、日期、风格和封面。在线查询仅使用歌名和音乐家。">一键补全</button>
+   <button id="batchReview">核对结果</button>
   </div>
-  <button id="metaBatch" hidden title="先重读本地标签，再用歌名和音乐家查询在线曲库。仅补齐缺失的日期、风格和封面。">批量补全资料</button>
   <div id="queue"></div>
   <div class="tip">拖动排序 · 取消勾选可跳过曲目</div>
   <div class="row foot"><button id="example">示例工程</button><div class="space"></div><label class="check"><input type="checkbox" id="match">均衡音量</label></div>
@@ -61,11 +60,13 @@
    <div class="row trim"><span id="startLabel">起点</span><button id="less" title="提前 0.1 秒">−</button><input id="start" aria-label="片段起点，分秒或秒数"><button id="more" title="推后 0.1 秒">＋</button><button id="mark" title="将当前听到的位置设为新起点">从此处开始</button><span class="weak" id="whole"></span><div class="space"></div><span>正片时长</span><input type="range" id="duration" aria-label="片段时长，15 至 60 秒" min="15" max="60" step="0.1"><label class="row seconds"><input id="length" inputmode="decimal" aria-label="正片时长（秒）" title="输入秒数或用上下键微调 0.1 秒">秒</label></div>
    <div id="reviewStrip" class="row" hidden>
     <span id="reviewInfo"></span><div class="space"></div>
-    <button id="reviewList">结果列表</button><button id="reviewPlay">试听正片</button>
-    <button id="reviewNext" class="cta">已核对，下一首</button><button id="reviewExit" aria-label="退出核对" title="退出核对，保留进度">×</button>
+    <button id="reviewFill">补全本首</button><button id="reviewPlay">试听正片</button>
+    <button id="lyricSearch" title="查看缓存或匹配其他歌词">歌词版本</button>
+    <button id="metaStart" title="核对发行日期、音乐风格和专辑封面">资料版本</button>
+    <button id="reviewNext" class="cta">已核对，下一首</button>
    </div>
    <div class="row lyricRow">
-    <h2>歌词</h2><button id="lyricFile">导入 LRC</button><button id="lyricSearch" title="查询网易云音乐、QQ 音乐、酷狗音乐和 LRCLIB">在线匹配</button>
+    <h2>歌词</h2><button id="lyricFile">导入 LRC</button>
     <label id="autoLookupLabel" class="check" title="本次运行中，选中缺歌词的曲目后将歌名和音乐家发给四个歌词来源"><input type="checkbox" id="autoLookup">缺歌词时自动查询四个来源</label>
     <span id="lyricHint">也可拖入 LRC 文件</span>
     <div id="lyricTools" class="row" hidden>
@@ -81,7 +82,7 @@
     <div class="metadata">
      <div class="tagField"><div class="row"><label for="song">歌名</label><button id="titleTag" aria-label="编辑歌名标签"></button></div><input id="song" maxlength="120"></div><label>音乐家<input id="artist" maxlength="120"></label>
      <div class="tagField"><div class="row"><label for="album">专辑</label><button id="albumTag" aria-label="编辑专辑标签"></button></div><input id="album" maxlength="120"></div><label>发行日期<input id="date" maxlength="36"></label>
-     <div class="tagField"><div class="row"><label for="genre">音乐风格</label><button id="metaStart" title="查看本地标签和在线版本，匹配发行日期、音乐风格和专辑封面">匹配资料</button></div><input id="genre" maxlength="80"></div>
+     <label>音乐风格<input id="genre" maxlength="80"></label>
      <div class="row assets"><button id="art">换封面</button><button id="relink">定位音频</button></div>
     </div>
     <div class="comment"><div class="row"><label for="note">个人乐评</label><div class="space"></div><span id="count"></span></div>
@@ -107,21 +108,15 @@
    <div id="metaLoading" role="status"></div>
   </section>
  </div>
- <div class="row batchFoot"><span id="metaStatus" role="status"></span><div class="space"></div><button id="metaApply" class="cta" disabled>应用所选资料</button></div>
-</dialog>
-<dialog id="metaRun" aria-labelledby="metaRunTitle">
- <div class="row"><h2 id="metaRunTitle">批量补全资料</h2><div class="space"></div><span id="metaRunCount"></span></div>
- <p id="metaRunNote"></p><progress id="metaProgress" aria-label="资料匹配进度"></progress>
- <div id="metaResults"></div>
- <div class="row batchFoot"><span class="weak">仅更新工程内的发行日期、音乐风格和专辑封面。</span><div class="space"></div><button id="metaStop">停止匹配</button></div>
+ <div class="row batchFoot"><span id="metaStatus" role="status"></span><div class="space"></div><button id="metaLoad" hidden>载入详情</button><button id="metaApply" class="cta" disabled>应用所选资料</button></div>
 </dialog>
 <dialog id="batch" aria-labelledby="batchHeading">
- <div class="row"><h2 id="batchHeading">批量匹配歌词</h2><div class="space"></div><span id="batchTotal"></span></div>
+ <div class="row"><h2 id="batchHeading">匹配与核对</h2><div class="space"></div><span id="batchTotal"></span></div>
  <div id="batchNote" role="status"></div>
  <progress id="batchProgress" aria-label="匹配进度"></progress>
  <div id="batchRows"></div>
  <div class="row batchFoot"><span id="batchHint"></span><div class="space"></div>
-  <button id="batchClose">停止匹配</button><button id="batchCheck" class="cta">逐首核对</button>
+  <button id="batchRetry" title="联网重查未核对曲目中仍缺失的项目，不会替换已有内容" hidden>联网重试缺项</button><button id="batchClose">停止匹配</button><button id="batchCheck" class="cta">逐首核对</button>
  </div>
 </dialog>
 <dialog id="lookup" aria-labelledby="lookupTitle">
@@ -130,7 +125,7 @@
   <label>歌名<input id="queryTitle" maxlength="240" required></label>
   <label>音乐家<input id="queryArtist" maxlength="240" placeholder="可留空"></label>
   <label>歌词来源<select id="lookupProvider"><option value="all">全部来源</option><option value="ne">网易云音乐</option><option value="qq">QQ 音乐</option><option value="kg">酷狗音乐</option><option value="lr">LRCLIB</option></select></label>
-  <button class="cta" id="lookupSubmit">搜索</button>
+  <button class="cta" id="lookupSubmit">重新搜索</button>
  </form>
  <div class="row lookupSummary"><div id="lookupSource"></div><div class="space"></div><span id="lookupFailed"></span></div>
  <div id="lookupPanels">

@@ -137,7 +137,7 @@ async function kugou(q,get){
   return candidate('kg',info,await load('lrc'))
  })
 }
-function client(request=fetch){
+function client(request=fetch,disk){
  const lr=LRCLIB.client(request),cache=new Map(),cooldown=new Map()
  const providers={ne:netease,qq:qqmusic,kg:kugou,lr:async q=>(await lr.search(q)).map(row=>{
   const lyric=row.timed?Lyrics.parse(row.source,'LRCLIB'):null
@@ -154,8 +154,17 @@ function client(request=fetch){
   const selected=input.provider||'all'
   if(selected!=='all'&&!Object.hasOwn(providers,selected))throw Error('无效的歌词来源')
   const key=JSON.stringify([selected,q])
-  const hit=cache.get(key)
-  if(hit?.expires>Date.now())return hit.data
+  const diskKey=['lyrics',selected,q]
+  if(!input.force){
+   const hit=cache.get(key)
+   let data=hit?.expires>Date.now()?hit.data:disk?.get(diskKey)
+   if(!data&&selected!=='all'){
+    const all=disk?.get(['lyrics','all',q])
+    if(Array.isArray(all?.rows)&&Array.isArray(all.failed)&&!all.failed.includes(labels[selected]))data={rows:all.rows.filter(r=>r.provider===selected),failed:[]}
+   }
+   if(Array.isArray(data?.rows)&&Array.isArray(data.failed))return {...data,cached:true}
+   if(input.cacheOnly)throw Error('本机暂无这首歌的候选。点「重新搜索」联网查询。')
+  }
   const task=controller=new AbortController()
   const signal=AbortSignal.any([task.signal,AbortSignal.timeout(12500)])
   const names=selected==='all'?Object.keys(providers):[selected]
@@ -175,7 +184,7 @@ function client(request=fetch){
     }
     return JSON.parse(Buffer.concat(bytes).toString('utf8'))
    }
-   const rows=await providers[name](q,get)
+   const rows=await providers[name]({...q,force:!!input.force},get)
    const seen=new Set()
    return rows.filter(r=>{
     if(seen.has(r.source))return false
@@ -188,6 +197,22 @@ function client(request=fetch){
   if(failed.length===names.length)throw Error(failed.join('、')+' 查询失败，请检查网络或稍后再试。')
   const rows=merge(all.map(v=>v.value||[]),q)
   const data={rows,failed}
+  disk?.set(diskKey,data)
+  if(selected==='all'){
+   for(const name of names){
+    if(failed.includes(labels[name]))continue
+    cache.delete(JSON.stringify([name,q]))
+    disk?.set(['lyrics',name,q],{rows:rows.filter(r=>r.provider===name),failed:[]})
+   }
+  }else if(disk){
+   // Refreshing a single source must also update the combined results.
+   const old=disk.get(['lyrics','all',q])
+   if(Array.isArray(old?.rows)&&Array.isArray(old.failed)){
+    const rest=old.rows.filter(r=>r.provider!==selected)
+    disk.set(['lyrics','all',q],{rows:merge([rest,rows],q),failed:old.failed.filter(label=>label!==labels[selected])})
+    cache.delete(JSON.stringify(['all',q]))
+   }
+  }
   if(cache.size>=8)cache.delete(cache.keys().next().value)
   cache.set(key,{data,expires:Date.now()+(failed.length?15000:600000)})
   return data

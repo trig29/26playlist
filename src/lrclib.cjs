@@ -52,9 +52,9 @@ function client(request=fetch){
  const cache=new Map()
  let blockedUntil=0,controller
  function cancel(){controller?.abort();controller=null}
- async function lookup(url,signal){
+ async function lookup(url,signal,force){
   const key=url.href,hit=cache.get(key)
-  if(hit&&hit.expires>Date.now())return hit.data
+  if(!force&&hit&&hit.expires>Date.now())return hit.data
   if(blockedUntil>Date.now())throw Error('请求较频繁，请在 '+Math.ceil((blockedUntil-Date.now())/1000)+' 秒后再试。')
   const response=await request(url,{headers:{'User-Agent':userAgent,Accept:'application/json'},redirect:'error',signal})
   if(response.status===429){
@@ -87,7 +87,7 @@ function client(request=fetch){
   const task=controller=new AbortController()
   const signal=AbortSignal.any([task.signal,AbortSignal.timeout(12000)])
   try{
-   const data=await lookup(url,signal)
+   const data=await lookup(url,signal,input.force)
    return rank(data,q)
   }catch(err){
    if(task.signal.aborted)throw Error('已取消搜索。')

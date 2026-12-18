@@ -76,9 +76,9 @@ async function replace(p,keep=false){
 function add(parent,tag,className,txt){
  const el=document.createElement(tag);el.className=className;el.textContent=txt||'';parent.append(el);return el
 }
-const batch=setupLyricBatch(),catalogUI=setupCatalog()
+const batch=setupBatch(),catalogUI=setupCatalog()
 function queue(){
- catalogUI.refresh();batch.refresh()
+ batch.refresh()
  if(playing){
   const nextTrack=following()
   if(upcoming?.key!==(nextTrack?key(nextTrack):undefined))prefetch()
@@ -433,6 +433,7 @@ $('match').onchange=()=>{project.match=$('match').checked;if(current())applyTrim
 for(const k of ['title','author','introName'])$(k).oninput=()=>{project[k]=$(k).value;changed();rebuild()}
 for(const [id,k] of Object.entries(fields))$(id).oninput=()=>{
  const s=current();s[k]=$(id).value
+ if(k!=='note')batch.edited(s,k)
  if(!s.art&&['title','artist'].includes(k))art=fallback(s)
  changed();if(k!=='note')queue()
  rebuild()
@@ -506,7 +507,7 @@ function scheduleLookup(autoplay=false){
  clearTimeout(lookupTimer)
  const version=++lookupGeneration,s=current(),hint=$('lyricHint')
  hint.textContent='也可拖入 LRC 文件'
- if(autoplay||!$('autoLookup').checked||!s||s.lyrics||s.missing||!s.title.trim())return
+ if(autoplay||!$('autoLookup').checked||!s||s.lyrics||s.missing||!s.title.trim()||MatchState.state(s).tried.includes('lyrics'))return
  lookupTimer=setTimeout(async()=>{
   if(s!==current()||s.lyrics||playing||exporting||document.querySelector('dialog[open]'))return
   hint.textContent='正在匹配…'
@@ -514,9 +515,9 @@ function scheduleLookup(autoplay=false){
    const {title,artist,album,seconds}=s
    const {rows}=await api('searchLyrics',{title,artist,album,seconds})
    if(lookupGeneration===version&&current()===s&&!s.lyrics)
-    hint.textContent=rows.length?'找到 '+rows.length+' 个版本，点「在线匹配」查看':'未匹配到歌词，可修改搜索词'
+    hint.textContent=rows.length?'找到 '+rows.length+' 个版本，点「歌词版本」查看':'未匹配到歌词，可修改搜索词'
   }catch(e){
-   if(lookupGeneration===version&&current()===s)hint.textContent='自动查询失败，可点「在线匹配」重试'
+   if(lookupGeneration===version&&current()===s)hint.textContent='自动查询失败，可点「歌词版本」重试'
   }
  },650)
 }
@@ -571,7 +572,7 @@ $('lyricDelay').onkeydown=e=>{if(e.key==='Enter')e.target.blur()}
 async function changeArt(file){
  if(!file||!current())return
  const s=current(),version=++artVersion
- s.art=await api('cover',file)
+ s.art=await api('cover',file);batch.edited(s,'art')
  const pic=await artwork(s);if(s===current()&&version===artVersion){art=pic;rebuild()}
  queue();changed()
 }
@@ -580,7 +581,7 @@ on('relink',async()=>{
  const [file]=await api('select','one');if(!file)return
  const info=await api('inspect',file),s=current()
  if(!s.lyrics)s.lyrics=info.lyrics
- batch.edited(s)
+ delete s.matchReview;delete s.lyricReview
  Object.assign(s,{file,seconds:info.seconds,missing:false});s.duration=Math.min(s.duration,Timeline.floorStep(s.seconds))
  s.start=Math.min(s.start,Timeline.floorStep(s.seconds-s.duration));if(!s.art)s.art=info.art
  for(const k of ['date','genre'])if(!s[k].trim())s[k]=info[k]
@@ -912,93 +913,96 @@ async function checkStudio(){
  assert(!current().lyrics,'自动查询覆盖了本地选择')
  $('autoLookup').click();changeLyrics(originalLyrics)
  console.log('Checked search, automatic matching, timed audition, plain text, downloads and project persistence')
- // Isolate the batch test from later timeline and export checks.
  const beforeBatch=structuredClone(project)
  const [ferry,hiddenSong,unselected,uncertain]=project.tracks
  hiddenSong.lyrics.hidden=true
  const keepLyrics=hiddenSong.lyrics
  unselected.enabled=false
- uncertain.title='Midnight Ferry';uncertain.lyrics=null
- changeLyrics(null)
- assert($('batchStart').textContent.includes('3 首'),'待匹配数错误')
+ uncertain.title='Midnight Ferry';uncertain.lyrics=null;uncertain.date=''
+ const keepArt=uncertain.art
+ Object.assign(ferry,{date:'',genre:'自定风格',art:'',lyrics:null})
+ await select(first)
+ assert(!$('reviewStrip').hidden&&!$('reviewFill').hidden,'详情里缺少直接匹配与核对入口')
+ assert($('batchStart').textContent.includes('3 首'),'联合匹配重复计算了缺项')
+ await new Promise(r=>setTimeout(r,200))
+ await api('qaScreen','unified')
  $('batchStart').click()
  await until(()=>ferry.lyrics&&$('batchProgress').value===1,'第一首未匹配')
  $('batchClose').click()
- await until(()=>$('batchHeading').textContent.includes('已停止'),'停止批量匹配失败')
+ await until(()=>$('batchHeading').textContent.includes('已停止')&&clip,'停止批量匹配失败')
  assert(!unselected.lyricReview&&!uncertain.lyricReview,'停止后仍写入结果')
  const firstMatch=ferry.lyrics
  assert(firstMatch.name.includes('网易云音乐')&&active.lyrics.cues[0].sub==='沿着水岸走','未优先采用中译或未刷新预览')
+ assert(ferry.genre==='自定风格'&&ferry.date==='2026.04.17'&&ferry.art.startsWith('data:image/jpeg;base64,'),'统一补全覆盖手动值或遗漏封面')
  $('batchClose').click()
  await until(()=>!$('batch').open,'无法关闭结果')
+ assert($('batchStart').textContent.includes('2 首'),'未跳过已完成的曲目')
  $('batchStart').click()
- await until(()=>$('batchHeading').textContent.includes('匹配完成'),'继续匹配失败')
+ await until(()=>$('batchHeading').textContent.includes('匹配完成')&&clip,'继续匹配失败',240)
  assert(firstMatch===ferry.lyrics&&hiddenSong.lyrics===keepLyrics&&!hiddenSong.lyricReview,'覆盖已有歌词')
  assert(unselected.lyrics?.name.includes('LRCLIB')&&!uncertain.lyrics&&uncertain.lyricReview.state==='uncertain','单语回退或版本过滤错误')
- assert($('batchRows').children.length===3&&!$('batchCheck').hidden,'缺少待核对记录')
+ assert(!uncertain.date&&uncertain.art===keepArt,'不确定版本覆盖原资料')
+ assert($('batchRows').children.length===4&&!$('batchCheck').hidden&&$('batchStart').hidden&&!$('batchRetry').hidden,'结果和显式重试状态异常')
  await new Promise(r=>setTimeout(r,200))
  await api('qaScreen','batch')
- $('batchCheck').click()
- await until(()=>!$('reviewStrip').hidden&&!$('reviewPlay').disabled,'未进入核对')
+ $('batchClose').click()
+ await until(()=>!$('batch').open,'无法关闭结果')
+ await select(hiddenSong.id)
+ await select(first)
+ assert(!$('reviewStrip').hidden&&!$('reviewPlay').disabled,'直接点歌曲未能核对')
  $('reviewPlay').click()
  await until(()=>playing&&playOnce&&!upcoming&&position>0,'核对试听未限定正片')
  await until(()=>position>2,'正片试听未推进')
  await api('qaScreen','review')
  $('reviewPlay').click()
  await until(()=>!playing&&!playOnce,'未暂停正片试听')
+ $('lyricSearch').click()
+ await until(()=>$('lookupCount').textContent.includes('本机缓存')&&$('lookupList').children.length===6,'核对未复用歌词候选')
+ $('downloadLyrics').click()
+ await until(()=>$('lookupStatus').textContent.includes('download.lrc'),'缓存歌词无法下载')
+ $('lookupClose').click()
+ const field=k=>$('metaFields').querySelector('[data-key="'+k+'"]')
+ $('metaStart').click()
+ await until(()=>$('metaDialog').open&&$('metaCount').textContent.includes('本机缓存')&&field('genre'),'核对未复用资料候选')
+ assert(!field('genre').checked&&field('art').disabled&&$('metaList').children.length===3,'未保护已有资料或未恢复封面')
+ await new Promise(r=>setTimeout(r,200))
+ await api('qaScreen','catalog')
+ $('metaList').children[1].click()
+ await until(()=>!$('metaCompare').hidden&&$('metaSource').textContent==='iTunes','切换曲库失败')
+ assert(field('art').disabled&&!field('genre').checked,'纯文字来源不应提供封面')
+ field('genre').click();$('metaApply').click()
+ await until(()=>!$('metaDialog').open&&ferry.genre==='Alternative'&&clip,'单独更改风格失败')
+ assert(ferry.date==='2026.04.17'&&$('genre').value==='Alternative','未勾选的资料被改写')
  $('reviewNext').click()
- await until(()=>current()===unselected&&!playing&&clip,'未切换到待核对曲目')
+ await until(()=>current()===hiddenSong&&!playing&&clip,'未切换到下一首待核对曲目')
+ $('reviewNext').click()
+ await until(()=>current()===unselected&&clip,'未切换到未勾选曲目')
  $('editTranslations').click()
  await until(()=>$('translations').open,'核对时无法编辑译文')
  edit(0,'手动补译');$('saveTranslation').click()
  await api('qaSave',project)
  await replace(await api('qaOpen'),true)
- assert(current().lyricReview.checked&&project.tracks[2].lyrics.cues[0].sub==='手动补译'&&$('batchReview').textContent.includes('2'),'核对进度或译文未保存')
+ assert(current().art===ferry.art&&current().genre==='Alternative'&&current().date==='2026.04.17','离线重开未保留资料')
+ assert(current().matchReview.checked&&project.tracks[2].lyrics.cues[0].sub==='手动补译'&&$('batchReview').textContent.includes('2'),'核对进度或译文未保存')
+ assert($('batchStart').hidden,'重开工程误将已匹配的缺项视作新任务')
  $('batchReview').click()
- await until(()=>$('batch').open,'未恢复核对列表')
+ await until(()=>$('batch').open&&$('batchProgress').hidden,'重新查看时触发了匹配')
  $('batchCheck').click()
  await until(()=>current()===project.tracks[2]&&clip,'未从待核对曲目继续')
  $('reviewNext').click()
  await until(()=>current()===project.tracks[3]&&clip,'无法核对没匹配到的曲目')
  $('reviewNext').click()
- await until(()=>$('reviewStrip').hidden&&$('batchReview').textContent==='核对记录','核对未结束')
+ await until(()=>$('batchReview').textContent==='全部已核对','核对未结束')
+ $('date').value='2026';$('date').dispatchEvent(new Event('input'))
+ assert(!current().matchReview.checked,'改动已核对资料后未重新标记')
+ const extra={...ferry,id:'qa-copy',genre:'',art:'',enabled:false,matchReview:null,lyricReview:null}
+ project.tracks.push(extra);await select(extra.id)
+ assert($('batchStart').textContent.includes('1 首'),'追加歌曲时重复查询旧曲目')
+ $('reviewFill').click()
+ await until(()=>extra.genre==='Alternative'&&!$('batch').open&&clip,'详情单曲补缺或歌曲风格优先级错误')
+ assert(extra.art===ferry.art,'单曲补缺未恢复缓存封面')
  await replace(beforeBatch,true)
- console.log('Checked batch selection, stop/retry, manual corrections and saved review progress')
- const beforeCatalog=structuredClone(project)
- const testSong=current()
- Object.assign(testSong,{date:'',genre:'自定风格',art:''})
- await select(first)
- assert(!$('metaBatch').hidden&&$('metaBatch').textContent.includes('1 首'),'缺少批量资料入口')
- $('metaStart').click()
- const field=k=>$('metaFields').querySelector('[data-key="'+k+'"]')
- await until(()=>$('metaDialog').open&&field('art')?.checked,'资料候选与封面未加载')
- assert(field('date').checked&&!field('genre').checked&&$('metaList').children.length===3,'覆盖了非空资料或缺少曲库')
- await new Promise(r=>setTimeout(r,250))
- await api('qaScreen','catalog')
- $('metaList').children[1].click()
- await until(()=>!$('metaCompare').hidden&&$('metaSource').textContent==='iTunes','切换曲库失败')
- assert(field('art').disabled&&!field('genre').checked,'纯文字来源不应提供封面')
- field('genre').click();field('date').click()
- $('metaApply').click()
- await until(()=>!$('metaDialog').open&&testSong.genre==='Alternative'&&clip,'单独更改风格失败')
- assert(!testSong.date&&!testSong.art&&$('genre').value==='Alternative','未勾选的资料被改写')
- project.tracks[1].date=''
- const extra={...testSong,id:'qa-copy',genre:'',enabled:false}
- project.tracks.push(extra)
- const savedArt=project.tracks[1].art
- queue();$('metaBatch').click()
- await until(()=>$('metaRun').open&&$('metaStop').textContent==='关闭','批量补全资料超时',240)
- assert(testSong.genre==='Alternative'&&testSong.date==='2026.04.17'&&testSong.art.startsWith('data:image/jpeg;base64,'),'批量补缺错误')
- assert(extra.genre==='Alternative'&&extra.art===testSong.art,'未优先采用同版本歌曲风格')
- assert(!project.tracks[1].date&&project.tracks[1].art===savedArt,'错误版本覆盖了本地资料')
- await until(()=>clip&&$('date').value==='2026.04.17','预览未更新')
- await new Promise(r=>setTimeout(r,200))
- await api('qaScreen','catalogbatch')
- $('metaStop').click()
- await api('qaSave',project)
- await replace(await api('qaOpen'),true)
- assert(current().art===testSong.art&&current().genre==='Alternative'&&current().date==='2026.04.17','离线重开未保留资料')
- await replace(beforeCatalog,true)
- console.log('Checked metadata versions, selective replacement, batch fill, cover and offline reopen')
+ console.log('Checked unified matching, stop/resume, cached versions, downloads, direct review, manual edits and offline reopen')
  const dragWave=async(id,delta)=>{
   const s=current(),r=$('wave').getBoundingClientRect()
   const box=$(id).getBoundingClientRect()

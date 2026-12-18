@@ -43,15 +43,27 @@ function coverURL(value,provider){
  }catch{}
  return null
 }
-function client(request=fetch){
+function client(request=fetch,disk){
  let version=0,controller,nextStore=0
  const candidates=new Map(),albums=new Map()
  function cancel(){controller?.abort();controller=null;version++;candidates.clear()}
+ function activate(data,cached,force){
+  const rows=data.rows.map((record,i)=>{
+   const row={...record,id:version+'-'+i}
+   candidates.set(row.id,{...row,force})
+   const {pic,albumId,...visible}=row
+   return visible
+  })
+  return {rows,failed:data.failed,cached}
+ }
  async function search(input){
   cancel()
   const q={title:text(input?.title),artist:text(input?.artist),album:text(input?.album),seconds:Number(input?.seconds)||0}
   if(!q.title)throw Error('请填写歌名')
-  const task=controller=new AbortController(),id=version
+  const task=controller=new AbortController()
+  const key=['catalog',q],hit=!input.force&&disk?.get(key)
+  if(Array.isArray(hit?.rows)&&Array.isArray(hit.failed))return activate(hit,true,false)
+  if(input.cacheOnly&&!input.force)throw Error('本机暂无候选。点「重新搜索」联网查询。')
   const keyword=[q.title,q.artist].filter(Boolean).join(' ')
   const get=(url,params)=>{
    const u=new URL(url);u.search=new URLSearchParams(params)
@@ -93,24 +105,31 @@ function client(request=fetch){
   const failed=keys.filter((_,i)=>groups[i].status==='rejected').map(k=>labels[k])
   if(failed.length===keys.length)throw Error('曲库查询失败，请检查网络或稍后重试')
   const rows=rank(groups.flatMap(r=>r.value||[]),q)
-  for(const [i,row] of rows.entries()){
-   row.id=id+'-'+i
+  for(const row of rows){
    row.albumKey=albumKey(row.album)
    // Borrow only genre, never artwork or dates, and only for the same release.
    const other=rows.find(x=>x.provider==='it'&&x.genre&&(!row.confident||x.confident)&&sameAlbum(x.album,row.album)&&
     norm(x.artist)===norm(row.artist)&&norm(x.title)===norm(row.title)&&Math.abs(x.duration-row.duration)<=3)
    if(other&&!row.genre){row.genre=other.genre;row.genreSource='iTunes'}
-   candidates.set(row.id,row)
   }
-  return {rows:rows.map(({pic,albumId,...row})=>row),failed}
+  const data={rows,failed}
+  disk?.set(key,data)
+  return activate(data,false,!!input.force)
  }
- async function detail(id,needArt=true){
+ async function detail(id,needArt=true,cacheOnly=false){
   const row=candidates.get(id)
   if(!row||!controller)throw Error('请重新选择版本')
   const {provider,albumId}=row,task=controller,key=provider+':'+albumId
   if(provider==='it')return {date:row.date,genre:row.genre,art:'',genreSource:row.source}
   const signal=AbortSignal.any([task.signal,AbortSignal.timeout(11000)])
-  let album=albums.get(key)
+  if(!['dz','ne'].includes(provider)||!Number.isSafeInteger(albumId)||albumId<=0)throw Error('无效专辑')
+  const diskKey=['album',key]
+  const previous=albums.get(key)||disk?.get(diskKey)
+  let album=!row.force&&previous
+  if(cacheOnly&&(!album||(needArt&&!album.art&&!album.artChecked))){
+   return {date:album?.date||row.date,genre:album?.genre||row.genre,art:'',genreSource:album?.genre?row.source:row.genreSource,pending:true}
+  }
+  row.force=false
   if(!album){
    try{
     const url=provider==='dz'?'https://api.deezer.com/album/':'https://music.163.com/api/album/'
@@ -121,14 +140,16 @@ function client(request=fetch){
      {date:chinaDate(a.publishTime),pic:a.picUrl}
     if(albums.size>=16)albums.delete(albums.keys().next().value)
     albums.set(key,album)
-   }catch{album={pic:row.pic}}
+   }catch{album=previous||{pic:row.pic}}
   }
   task.signal.throwIfAborted()
   const u=coverURL(album.pic,provider)
-  if(needArt&&u&&!album.art){
-   try{album.art=await read(request,u,signal,true)}catch{}
+  if(needArt&&u&&!album.art&&!album.artChecked){
+   try{album.art=await read(request,u,signal,true)}catch{album.art=previous?.art}
   }
   task.signal.throwIfAborted()
+  if(needArt)album.artChecked=true
+  if(!cacheOnly)disk?.set(diskKey,album)
   return {date:album.date||row.date,genre:album.genre||row.genre,genreSource:album.genre?row.source:row.genreSource,
    art:needArt&&album.art||''}
  }

@@ -82,17 +82,18 @@
   $('lookupFailed').textContent=''
   status('按歌名和音乐家搜索，优先显示带中文译文的同步歌词。')
  }
- async function search(){
+ async function search(force=false){
   const token=++requestId
   reset()
   const title=$('queryTitle').value.trim(),artist=$('queryArtist').value.trim()
   if(!title){status('请填写歌名。');$('queryTitle').focus();return}
   $('lookupCount').textContent='正在搜索…'
   try{
-   const {rows,failed}=await api('searchLyrics',{title,artist,album:track.album,seconds:track.seconds,provider:$('lookupProvider').value})
+   const cacheOnly=!force&&$('lookupProvider').value==='all'&&MatchState.state(track).tried.includes('lyrics')
+   const {rows,failed,cached}=await api('searchLyrics',{title,artist,force,cacheOnly,album:track.album,seconds:track.seconds,provider:$('lookupProvider').value})
    if(token!==requestId||!dialog.open||track!==current())return
    $('lookupFailed').textContent=failed.length?failed.join('、')+' 暂不可用':''
-   $('lookupCount').textContent='匹配结果 · '+rows.length+' 个版本'
+   $('lookupCount').textContent=(cached?'本机缓存 · ':'匹配结果 · ')+rows.length+' 个版本'
    if(!rows.length){
     add(list,'div','emptyResult','没有可用歌词。试试去掉歌名里的版本说明，或清空音乐家再搜。')
     return
@@ -110,7 +111,9 @@
     button.title=[row.title,row.artist,row.album,providers[row.provider]+' #'+row.id.split(':')[1]].filter(Boolean).join('\n')
     button.onclick=()=>choose(row,button)
    }
-   choose(rows[0],list.firstElementChild)
+   const index=Math.max(0,rows.findIndex(row=>row.timed&&track.lyrics?.name===LyricMatch.filename(row)))
+   choose(rows[index],list.children[index])
+   list.children[index].scrollIntoView({block:'nearest'})
   }catch(e){
    if(token!==requestId||!dialog.open)return
    $('lookupCount').textContent='搜索失败'
@@ -124,6 +127,7 @@
   clearTimeout(lookupTimer);lookupGeneration++
   if($('lyricHint').textContent==='正在匹配…')$('lyricHint').textContent='也可拖入 LRC 文件'
   track=current()
+  $('lookupProvider').value='all'
   $('queryTitle').value=track.title
   $('queryArtist').value=track.artist
   $('lookupSource').textContent='原曲 '+stamp(track.seconds)+'  ·  '+(track.album||'未填专辑')+'  ·  正片 '+stamp(start())+' – '+stamp(start()+track.duration)
@@ -131,7 +135,7 @@
   return search()
  })
  $('lookupProvider').onchange=()=>search()
- $('lookupForm').onsubmit=e=>{e.preventDefault();search()}
+ $('lookupForm').onsubmit=e=>{e.preventDefault();search(true)}
  listen.onclick=()=>audition().catch(e=>{stopListening();status(escError(e))})
  use.onclick=()=>{
   if(!lyric||track!==current())return
@@ -151,6 +155,7 @@
  }
  $('lookupClose').onclick=()=>dialog.close()
  dialog.onclose=()=>{
+  if(dialog.open)return
   requestId++;stopListening();track=choice=lyric=null
   list.replaceChildren();lines.replaceChildren()
   api('clearSearch').catch(report)

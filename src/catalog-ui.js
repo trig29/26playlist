@@ -2,13 +2,8 @@
 function setupCatalog(){
  const labels={date:'发行日期',genre:'音乐风格',art:'专辑封面'},keys=Object.keys(labels)
  const missing=s=>keys.filter(k=>!s[k]?.trim())
- const dialog=$('metaDialog'),list=$('metaList'),apply=$('metaApply'),run=$('metaRun')
- let track,request=0,selection=0,patch={},running=false,stopped=false
- function refresh(){
-  const count=project.tracks.filter(s=>missing(s).length).length
-  $('metaBatch').hidden=!count
-  $('metaBatch').textContent='批量补全资料 · '+count+' 首'
- }
+ const dialog=$('metaDialog'),list=$('metaList'),apply=$('metaApply')
+ let track,request=0,selection=0,patch={}
  function pauseForDialog(){
   clearTimeout(lookupTimer);lookupGeneration++
   if(playing||resumeOnLoad)pause()
@@ -49,31 +44,36 @@ function setupCatalog(){
   }
   update()
  }
- async function choose(row,button){
+ async function choose(row,button,cacheOnly=false){
   const v=++selection
   for(const el of list.children)el.setAttribute('aria-pressed',String(el===button))
-  pending('正在读取专辑资料和封面…');status('')
+  pending('正在读取专辑资料和封面…');status('');$('metaLoad').hidden=true
   try{
-   const data=row.local?row:await api('catalogDetail',row.id,true)
+   const data=row.local?row:await api('catalogDetail',row.id,true,cacheOnly)
    if(v!==selection||!dialog.open)return
    compare(row,data)
-   if(!keys.some(k=>data[k]))status('该版本暂无可用资料，请换一个版本。')
+   if(data.pending){
+    $('metaLoad').hidden=false
+    $('metaLoad').onclick=()=>choose(row,button)
+    status('已显示缓存的候选，可以联网载入该版本详情。')
+   }else if(!keys.some(k=>data[k]))status('该版本暂无可用资料，请换一个版本。')
   }catch(e){if(v===selection)pending(escError(e))}
  }
  const local=s=>s.missing?null:api('localDetails',s.file,!s.art).catch(()=>null)
  function query(s){return {title:s.title,artist:s.artist,album:s.album,seconds:s.seconds}}
- async function search(){
+ async function search(force=false){
   const token=++request
-  selection++;list.replaceChildren()
+  selection++;list.replaceChildren();$('metaLoad').hidden=true
   const q={...query(track),title:$('metaTitle').value.trim(),artist:$('metaArtist').value.trim()}
   $('metaCount').textContent='正在搜索…'
   pending('正在核对本地标签、Deezer、网易云音乐和 iTunes…')
   status('只发送歌名和音乐家，不上传音频。')
-  const [file,response]=await Promise.all([local(track),q.title?api('catalogSearch',q).catch(e=>({rows:[],error:escError(e)})):{rows:[],error:'请填写歌名'}])
+  const cacheOnly=!force&&MatchState.state(track).tried.some(k=>k!=='lyrics')
+  const [file,response]=await Promise.all([local(track),q.title?api('catalogSearch',{...q,force,cacheOnly}).catch(e=>({rows:[],error:escError(e)})):{rows:[],error:'请填写歌名'}])
   if(token!==request||!dialog.open)return
-  const {rows,failed=[],error}=response
+  const {rows,failed=[],error,cached}=response
   if(file&&keys.some(k=>file[k]&&track[k]!==file[k]))rows.unshift({...file,local:true,source:'本地文件'})
-  $('metaCount').textContent='匹配版本 · '+rows.length+(failed.length?'  ·  '+failed.join('、')+' 暂不可用':'')
+  $('metaCount').textContent=(cached?'本机缓存 · ':'匹配版本 · ')+rows.length+(failed.length?'  ·  '+failed.join('、')+' 暂不可用':'')
   if(!rows.length){pending(error||'未找到版本，试试简化歌名或修改音乐家。');return}
   for(const row of rows){
    const b=add(list,'button','')
@@ -87,7 +87,7 @@ function setupCatalog(){
    b.title=[row.title,row.artist,row.album,row.source].join('\n')
    b.onclick=()=>choose(row,b)
   }
-  return choose(rows[0],list.firstElementChild)
+  return choose(rows[0],list.firstElementChild,!!cached)
  }
  function open(){
   if(!current())return
@@ -99,7 +99,7 @@ function setupCatalog(){
   return search()
  }
  on('metaStart',open)
- $('metaForm').onsubmit=e=>{e.preventDefault();search().catch(report)}
+ $('metaForm').onsubmit=e=>{e.preventDefault();search(true).catch(report)}
  $('metaClose').onclick=()=>dialog.close()
  dialog.onclose=()=>{
   if(dialog.open)return
@@ -109,13 +109,13 @@ function setupCatalog(){
  on('metaApply',async()=>{
   if(track!==current()||!Object.keys(patch).length)return
   const s=track
-  Object.assign(s,patch);changed();dialog.close()
+  Object.assign(s,patch);batch.edited(s,'metadata');changed();dialog.close()
   await select(s.id,false,position)
   notify('已更新歌曲资料，原音频文件保持不变。')
  })
- async function fill(s){
+ async function fill(s,signal,force,requested){
   const out={},sources=new Set()
-  const todo=()=>missing(s).filter(k=>!out[k])
+  const todo=()=>missing(s).filter(k=>requested.includes(k)&&!out[k])
   function take(data,source){
    for(const k of todo()){
     if(!data?.[k])continue
@@ -125,10 +125,10 @@ function setupCatalog(){
   }
   take(await local(s),'本地')
   let reason=''
-  if(!stopped&&todo().length){
+  if(!signal.aborted&&todo().length){
    if(!s.title.trim())reason='请补充歌名'
    else try{
-    const {rows}=await api('catalogSearch',query(s))
+    const {rows}=await api('catalogSearch',{...query(s),force})
     const matches=rows.filter(r=>r.confident)
     reason=matches.length?'无可用补充资料':rows.length?'版本不确定':'未找到版本'
     // Keep release dates and artwork tied to one album, including when
@@ -138,81 +138,17 @@ function setupCatalog(){
     if(first?.genre)take({genre:first.genre},first.genreSource||first.source)
     const album=first?.albumKey
     for(const row of matches){
-     if(stopped||!todo().length)break
+     if(signal.aborted||!todo().length)break
      if(row!==first&&(!album||row.albumKey!==album))continue
      const data=await api('catalogDetail',row.id,todo().includes('art'))
      take(data,row.source)
     }
    }catch{reason='在线查询失败'}
   }
-  if(stopped||!project.tracks.includes(s))return
+  if(signal.aborted)return
   const filled=missing(s).filter(k=>out[k])
   for(const k of filled)s[k]=out[k]
-  if(filled.length)changed()
   return {filled,reason,sources:[...sources]}
  }
- async function start(){
-  const targets=project.tracks.filter(s=>missing(s).length)
-  if(!targets.length||running)return
-  pauseForDialog();running=true;stopped=false
-  const bar=$('metaProgress'),results=$('metaResults'),stop=$('metaStop')
-  stop.textContent='停止匹配';stop.disabled=false
-  $('metaRunTitle').textContent='正在补全资料'
-  $('metaRunNote').textContent='优先读取本地资料，缺失时使用歌名和音乐家查询三个曲库。已有内容保留。'
-  bar.max=targets.length;bar.value=0;bar.hidden=false
-  results.replaceChildren()
-  run.showModal()
-  let complete=0,updated=0,processed=0
-  try{
-   for(const [i,s] of targets.entries()){
-    if(stopped)break
-    $('metaRunCount').textContent=(i+1)+' / '+targets.length+' 首'
-    const item=add(results,'div','batchItem')
-    add(item,'span','index',pad(i+1))
-    const song=add(item,'div','')
-    add(song,'b','',s.title||'未命名曲目');add(song,'small','',s.artist||'未知音乐家')
-    const detail=add(item,'div','batchDetail','正在匹配…')
-    item.scrollIntoView({block:'nearest'})
-    const result=await fill(s)
-    if(!result){item.remove();continue}
-    const {filled,reason,sources}=result
-    if(filled.length)updated++
-    const left=missing(s)
-    if(!left.length)complete++
-    processed++;bar.value=i+1
-    detail.replaceChildren()
-    add(detail,'b',left.length?'unmatched':'found',filled.length?'已补 '+filled.map(k=>labels[k]).join('、'):reason)
-    const note=[sources.join('、'),left.length?'缺'+left.map(k=>labels[k]).join('、'):''].filter(Boolean).join(' · ')
-    add(detail,'small','',note).title=note
-    const review=add(item,'button','',left.length?'选版本':'查看')
-    review.disabled=true
-    review.onclick=()=>selectResult().catch(report)
-    async function selectResult(){
-     run.close()
-     await select(s.id)
-     if(left.length&&s===current())await open()
-    }
-   }
-  }finally{
-   running=false;bar.hidden=true
-   if(!stopped)api('catalogCancel').catch(report)
-   $('metaRunTitle').textContent=stopped?'已停止匹配':'资料匹配完成'
-   $('metaRunCount').textContent='已处理 '+processed+' / '+targets.length+' 首'
-   $('metaRunNote').textContent='已更新 '+updated+' 首，资料齐全 '+complete+' 首，仍缺资料 '+(targets.length-complete)+' 首。可逐首选择其他版本。'
-   for(const b of results.querySelectorAll('button'))b.disabled=false
-   results.scrollTop=0;stop.disabled=false;stop.textContent='关闭'
-   if(current())await select(selected,false,position)
-   else queue()
-  }
- }
- function closeRun(){
-  if(!running){run.close();return}
-  stopped=true;$('metaStop').disabled=true
-  api('catalogCancel').catch(report)
- }
- on('metaBatch',start)
- $('metaStop').onclick=closeRun
- run.oncancel=e=>{e.preventDefault();closeRun()}
- run.onclose=()=>{if(!run.open)$('metaResults').replaceChildren()}
- return {refresh}
+ return {fill}
 }

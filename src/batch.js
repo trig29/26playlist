@@ -1,40 +1,44 @@
 'use strict'
-function setupLyricBatch(){
+function setupBatch(){
  const dialog=$('batch'),list=$('batchRows')
- const reasons={empty:'没有找到歌词',uncertain:'版本不确定',plain:'只有纯文本',error:'查询失败',untitled:'请补充歌名',removed:'已移除歌词'}
- const history=()=>project.tracks.filter(s=>s.lyricReview)
- const pending=s=>!s.lyricReview.checked
- let task,reviewing
+ const {fields,missing,state,todo,mark}=MatchState
+ const reasons={empty:'未找到歌词',uncertain:'歌词版本待选',plain:'仅有纯文本',error:'歌词查询失败',untitled:'请补充歌名',removed:'已移除歌词'}
+ const pending=s=>!state(s).checked
+ const targets=retry=>project.tracks.filter(s=>todo(s,retry).length)
+ let task
  function describe(s){
   const l=s.lyrics
-  if(!l)return reasons[s.lyricReview?.state]||'待手动匹配'
+  if(!l)return reasons[s.lyricReview?.state]||'缺歌词'
   const zh=Lyrics.chineseLines(l)
   return (zh?'中译 '+zh+' 行':l.cues.some(c=>c.sub)?'双语歌词':'单语歌词')+
    (l.hidden?' · 已隐藏':!Lyrics.clip({...s,start:playable(s).bodyStart})?' · 正片无歌词':'')
  }
+ function metadata(s){
+  const left=missing(s).filter(k=>k!=='lyrics')
+  return left.length?'缺'+left.map(k=>fields[k]).join('、'):'资料齐全'
+ }
  function refresh(){
-  const all=history(),missing=project.tracks.filter(s=>!s.lyrics).length
-  const count=all.filter(pending).length
-  $('batchBar').hidden=!project.tracks.length
-  $('batchStart').disabled=!missing
-  $('batchStart').textContent=missing?'批量匹配歌词 · '+missing+' 首':'所有曲目已有歌词'
-  $('batchReview').hidden=!all.length
-  $('batchReview').textContent=count?'待核对 · '+count:'核对记录'
-  if(reviewing!==current())reviewing=null
-  $('reviewStrip').hidden=!reviewing
-  if(!reviewing)return
-  const remaining=all.filter(s=>s!==reviewing&&pending(s)).length
-  $('reviewInfo').textContent='核对歌词 '+(all.indexOf(reviewing)+1)+' / '+all.length+' · '+describe(reviewing)
-  $('reviewNext').textContent=remaining?'已核对，下一首':'完成核对'
-  $('reviewPlay').disabled=!clip||reviewing.missing
+  const all=project.tracks,s=current(),n=targets(false).length,count=all.filter(pending).length
+  $('batchBar').hidden=!all.length
+  $('batchStart').hidden=!n
+  $('batchStart').textContent='一键补全 · '+n+' 首'
+  $('batchReview').textContent=count?'核对结果 · '+count:'全部已核对'
+  $('batchReview').title='查看全部结果，不重新搜索'
+  $('reviewStrip').hidden=!s
+  if(!s)return
+  const done=!pending(s),remaining=count-(done?0:1)
+  $('reviewInfo').textContent=(done?'已核对':'待核对')+' · '+describe(s)+' · '+metadata(s)
+  $('reviewInfo').title=$('reviewInfo').textContent
+  $('reviewNext').textContent=done?'重新核对':remaining?'已核对，下一首':'完成核对'
+  $('reviewPlay').disabled=!clip||s.missing
+  $('reviewFill').hidden=!todo(s).length
  }
  function open(){
   if(playing||resumeOnLoad)pause()
   clearTimeout(lookupTimer);lookupGeneration++
   if($('lyricHint').textContent==='正在匹配…')$('lyricHint').textContent='也可拖入 LRC 文件'
-  list.replaceChildren()
-  list.scrollTop=0
-  $('batchCheck').hidden=!!task
+  list.replaceChildren();list.scrollTop=0
+  $('batchCheck').hidden=$('batchRetry').hidden=!!task
   $('batchProgress').hidden=!task
   $('batchClose').disabled=false
   $('batchClose').textContent=task?'停止匹配':'关闭'
@@ -51,113 +55,120 @@ function setupLyricBatch(){
   return {item,detail}
  }
  function result({item,detail},s){
+  const info=state(s)
   detail.replaceChildren()
-  add(detail,'b',s.lyrics?'found':'unmatched',describe(s))
-  const source=s.lyrics?.name||'可在「在线匹配」里手动选择'
-  const failed=s.lyricReview?.failed||[]
-  const sub=add(detail,'small','',source)
-  if(failed.length)sub.textContent='部分来源不可用 · '+source
-  sub.title=source+(failed.length?'\n'+failed.join('、')+' 暂不可用':'')
+  const l=add(detail,'b',s.lyrics?'found':'unmatched',describe(s))
+  l.title=[s.lyrics?.name,...(s.lyricReview?.failed||[]).map(n=>n+' 暂不可用')].filter(Boolean).join(' · ')
+  const text=metadata(s)
+  const sub=add(detail,'small',text==='资料齐全'?'':'unmatched',text==='资料齐全'?[s.date,s.genre,'有封面'].join(' · '):text)
+  sub.title=[text,...(info.sources||[]),text!=='资料齐全'&&info.reason].filter(Boolean).join(' · ')
   if(!task){
    add(item,'span','checkStatus',pending(s)?'待核对':'已核对')
-   const button=add(item,'button','',s.lyrics?'核对':'处理')
+   const button=add(item,'button','',pending(s)?'核对':'查看')
    button.onclick=()=>review(s).catch(report)
   }
  }
- function showResults(heading='歌词核对记录'){
-  const scope=history()
+ function showResults(heading='匹配与核对'){
+  const all=project.tracks
   open()
-  const found=scope.filter(s=>s.lyrics)
-  const count=scope.filter(pending).length
+  const count=all.filter(pending).length,complete=all.filter(s=>!missing(s).length).length
   $('batchHeading').textContent=heading
   $('batchTotal').textContent=count?'待核对 '+count+' 首':'全部核对完毕'
-  $('batchNote').textContent='累计处理 '+scope.length+' 首  ·  已有歌词 '+found.length+' 首（含中译 '+found.filter(s=>Lyrics.chineseLines(s.lyrics)).length+' 首）  ·  未匹配 '+(scope.length-found.length)+' 首'
-  scope.forEach((s,i)=>result(row(s,i),s))
+  $('batchNote').textContent='共 '+all.length+' 首  ·  已齐全 '+complete+' 首  ·  缺歌词 '+all.filter(s=>!s.lyrics).length+' 首  ·  缺资料 '+all.filter(s=>missing(s).some(k=>k!=='lyrics')).length+' 首'
+  all.forEach((s,i)=>result(row(s,i),s))
   $('batchCheck').hidden=!count
-  $('batchCheck').textContent=count===scope.length?'逐首核对':'继续核对'
-  $('batchHint').textContent='可试听正片、换版本、调整偏移或编辑译文。'
+  $('batchCheck').textContent=count===all.length?'逐首核对':'继续核对'
+  $('batchRetry').hidden=!targets(true).length
+  $('batchHint').textContent='查看结果不联网。可在歌曲详情逐项修改。'
  }
  async function review(s){
   if(!s||!project.tracks.includes(s))return
   dialog.close()
-  reviewing=s
-  $('lookupProvider').value='all'
   await select(s.id)
   if(current()===s){
    $('queue').querySelector('.picked')?.scrollIntoView({block:'nearest'})
    $('reviewStrip').scrollIntoView({block:'nearest'})
   }
  }
- async function start(){
-  const targets=project.tracks.filter(s=>!s.lyrics)
-  if(!targets.length||task||dialog.open)return
+ async function start(retry=false,only=null){
+  const tracks=only?[only]:targets(retry)
+  if(!tracks.length||task)return
   task=new AbortController()
-  reviewing=null
+  const {signal}=task
   open()
   const bar=$('batchProgress')
-  bar.value=0;bar.max=targets.length
-  $('batchHeading').textContent='正在匹配歌词'
-  $('batchNote').textContent='用歌名和音乐家查询四个来源，优先选择带中文译文的同步歌词。'
-  $('batchHint').textContent='已有歌词的曲目已跳过。停止后保留已完成的结果。'
-  const rows=targets.map((s,i)=>{
+  bar.value=0;bar.max=tracks.length
+  $('batchHeading').textContent=retry?'正在重新匹配缺项':'正在补全歌词和资料'
+  $('batchNote').textContent='保留已有歌词、日期、风格和封面。优先选择含中文译文的同步歌词。'
+  $('batchHint').textContent='停止后保留已完成的曲目。'
+  const rows=tracks.map((s,i)=>{
    const slot=row(s,i)
    slot.detail.textContent='等待匹配'
    return slot
   })
-  let done=0,matched=0
+  let done=0,updated=0
   try{
-   await LyricMatch.run(targets,{
-    signal:task.signal,search:q=>api('searchLyrics',q),bodyStart:s=>playable(s).bodyStart,
-    progress(s,i){
-     $('batchTotal').textContent=(i+1)+' / '+targets.length+' 首'
-     rows[i].detail.textContent='正在查询…'
+   await MatchState.run(tracks,{
+    signal,retry,
+    lyrics:(draft,force,s)=>LyricMatch.match(draft,{signal,search:q=>api('searchLyrics',{...q,force}),bodyStart:()=>playable(s).bodyStart}),
+    metadata:(s,force,keys)=>catalogUI.fill(s,signal,force,keys),
+    progress(s,i,keys){
+     $('batchTotal').textContent=(i+1)+' / '+tracks.length+' 首'
+     rows[i].detail.textContent='正在匹配'+keys.map(k=>fields[k]).join('、')+'…'
      rows[i].item.scrollIntoView({block:'nearest'})
     },
-    save(s,i){
-     done++;if(s.lyrics)matched++
+    save(s,i,filled){
+     done++;if(filled.length)updated++
      bar.value=i+1
      result(rows[i],s);changed()
-     if(s===current()){refreshLyrics();rebuild()}
     }
    })
   }finally{
-   const stopped=task.signal.aborted
    task=null
-   refresh()
-   if(!stopped)api('clearSearch').catch(report)
-   if(history().length)showResults((stopped?'已停止':'匹配完成')+' · 本次匹配成功 '+matched+' / '+done+' 首')
-   else{dialog.close();notify('已停止匹配，未修改歌词。')}
+   if(!signal.aborted)cancelSearch()
+   if(current())select(selected,false,position).catch(report)
+   else queue()
+   if(only){dialog.close();notify(signal.aborted?'已停止匹配。':updated?'已补全本首可用的资料和歌词。':'没有新增内容，可手动选择版本。')}
+   else showResults((signal.aborted?'已停止':'匹配完成')+' · 处理 '+done+' 首，更新 '+updated+' 首')
   }
+ }
+ function cancelSearch(){
+  api('clearSearch').catch(report)
+  api('catalogCancel').catch(report)
  }
  function close(){
   if(!task){dialog.close();return}
   task.abort();$('batchClose').disabled=true
-  api('clearSearch').catch(report)
+  cancelSearch()
  }
  dialog.onclose=()=>{if(!dialog.open)list.replaceChildren()}
  dialog.oncancel=e=>{e.preventDefault();close()}
- on('batchStart',start)
+ on('batchStart',()=>start())
  on('batchReview',()=>showResults())
  on('batchClose',close)
- on('batchCheck',()=>review(history().find(pending)))
- on('reviewList',()=>showResults())
+ on('batchRetry',()=>start(true))
+ on('batchCheck',()=>review(project.tracks.find(pending)))
+ on('reviewFill',()=>start(false,current()))
  on('reviewPlay',()=>{
-  if(!clip||!reviewing)return
+  if(!clip||!current())return
   if(playOnce)return pause()
   previous=null;position=0;return play(true)
  })
- on('reviewExit',()=>{reviewing=null;refresh()})
  on('reviewNext',()=>{
-  if(!reviewing)return
+  const s=current()
+  if(!s)return
+  if(!pending(s)){mark(s,false);changed();refresh();return}
   if(playing||resumeOnLoad)pause()
-  reviewing.lyricReview.checked=true;changed()
-  const all=history(),i=all.indexOf(reviewing)
+  mark(s,true);changed();refresh()
+  const all=project.tracks,i=all.indexOf(s)
   const next=all.slice(i+1).find(pending)||all.find(pending)
   if(next)return review(next)
-  reviewing=null;refresh();notify('已核对全部 '+all.length+' 首歌曲。')
+  notify('已核对全部 '+all.length+' 首歌曲。')
  })
- function edited(s){
-  if(s.lyricReview)s.lyricReview={state:s.lyrics?'matched':'removed',checked:false,failed:[]}
+ function edited(s,field='lyrics'){
+  if(['title','artist','album'].includes(field)&&!s.lyrics)delete s.lyricReview
+  if(field==='lyrics'&&s.lyricReview)s.lyricReview={state:s.lyrics?'matched':'removed',checked:false,failed:[]}
+  if(s.matchReview||s.lyricReview)mark(s,false)
   refresh()
  }
  return {refresh,edited}

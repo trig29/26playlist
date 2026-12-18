@@ -2,7 +2,8 @@
 const LyricMatch=(()=>{
  const L=typeof module==='undefined'?Lyrics:require('./lyrics.js')
  const providers={ne:'网易云音乐',qq:'QQ 音乐',kg:'酷狗音乐',lr:'LRCLIB'}
- const parse=row=>L.parse(row.source,providers[row.provider]+' #'+row.id.split(':')[1]+' · '+row.title+'.lrc')
+ const filename=row=>providers[row.provider]+' #'+row.id.split(':')[1]+' · '+row.title+'.lrc'
+ const parse=row=>L.parse(row.source,filename(row))
  const norm=str=>(str||'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
  const credits=str=>(str||'').split(/\s+(?:feat\.?|ft\.?|with|x)\s+|\s*[、&,，;；/]\s*/i).map(norm).filter(Boolean)
  function plausible(song,row){
@@ -32,31 +33,35 @@ const LyricMatch=(()=>{
   const state=best?'matched':!rows.length?'empty':rows.some(r=>r.timed)?'uncertain':'plain'
   return {state,lyrics:best}
  }
+ async function match(s,{signal,search,bodyStart}){
+  if(signal.aborted||s.lyrics)return
+  const {title,artist,album,seconds}=s
+  let result={state:'untitled'},failed=[]
+  if(title.trim()){
+   try{
+    const response=await search({title,artist,album,seconds})
+    if(signal.aborted)return
+    failed=response.failed
+    result=choose(s,response.rows,bodyStart(s))
+   }catch{result={state:'error'}}
+  }
+  if(signal.aborted)return
+  if(!s.lyrics){
+   if(result.lyrics)s.lyrics=result.lyrics
+   s.lyricReview={state:result.state,checked:false,failed}
+   return true
+  }
+ }
  async function run(tracks,{signal,search,bodyStart,progress,save,delay=400}){
   const targets=tracks.filter(s=>!s.lyrics)
   for(const [i,s] of targets.entries()){
    if(signal.aborted)break
    if(s.lyrics)continue
    progress(s,i)
-   const {title,artist,album,seconds}=s
-   let result={state:'untitled'},failed=[]
-   if(title.trim()){
-    try{
-     const response=await search({title,artist,album,seconds})
-     if(signal.aborted)break
-     failed=response.failed
-     result=choose(s,response.rows,bodyStart(s))
-    }catch{result={state:'error'}}
-   }
-   if(signal.aborted)break
-   if(!s.lyrics){
-    if(result.lyrics)s.lyrics=result.lyrics
-    s.lyricReview={state:result.state,checked:false,failed}
-    save(s,i)
-   }
+   if(await match(s,{signal,search,bodyStart}))save(s,i)
    if(i+1<targets.length&&delay)await new Promise(resolve=>setTimeout(resolve,delay))
   }
  }
- return {providers,parse,choose,run,plausible,norm}
+ return {providers,filename,parse,choose,match,run,plausible,norm}
 })()
 if(typeof module!=='undefined')module.exports=LyricMatch

@@ -4,8 +4,6 @@ const media=require('./media.cjs')
 const Lyrics=require('./lyrics.js')
 const qa=!app.isPackaged&&process.argv.includes('--verify')
 const LRCLIB=require('./lrclib.cjs')
-const catalog=require('./catalog.cjs').client(qa?require('../Tests/catalog-fixture.cjs'):undefined)
-const online=require('./providers.cjs').client(qa?require('../Tests/lookup-fixture.cjs'):undefined)
 let candidates=[],searchVersion=0
 const showcase=qa&&process.argv.includes('--showcase')
 const fractional=qa&&process.argv.includes('--fractional')
@@ -16,6 +14,9 @@ if(qa){
   app.setPath('userData',path.resolve(__dirname,'../.build'))
   app.commandLine.appendSwitch('autoplay-policy','no-user-gesture-required')
 }
+const matchCache=require('./match-cache.cjs').createCache(path.join(app.getPath('userData'),qa?'qa-match-cache':'match-cache-v1'))
+const catalog=require('./catalog.cjs').client(qa?require('../Tests/catalog-fixture.cjs'):undefined,matchCache)
+const online=require('./providers.cjs').client(qa?require('../Tests/lookup-fixture.cjs'):undefined,matchCache)
 let win,job,lastMovie,projectFile
 const draft=()=>path.join(app.getPath('userData'),'draft.json')
 const audio=['mp3','flac','m4a','wav','aac','aif','aiff','ogg','opus','caf','alac','wma']
@@ -57,6 +58,10 @@ function readProject(file){
     const review=s.lyricReview
     if(review!=null&&(typeof review.checked!=='boolean'||typeof review.state!=='string'||
        !Array.isArray(review.failed)||!review.failed.every(label=>typeof label==='string')))delete s.lyricReview
+    const match=s.matchReview
+    if(match!=null&&(typeof match.key!=='string'||typeof match.checked!=='boolean'||
+       !Array.isArray(match.tried)||!match.tried.every(k=>['date','genre','art','lyrics'].includes(k))||
+       (match.sources!=null&&(!Array.isArray(match.sources)||!match.sources.every(k=>typeof k==='string')))))delete s.matchReview
     media.validate(s)
   }
   return p
