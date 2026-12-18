@@ -6,6 +6,7 @@ const {homedir} = require('node:os')
 const {randomUUID} = require('node:crypto')
 const {existsSync} = require('node:fs')
 const Lyrics=require('./lyrics.js')
+const Timeline=require('./timeline.js')
 const root = path.resolve(__dirname, '..')
 const resources = path.join(root, 'Resources')
 function bin(name) {
@@ -92,9 +93,11 @@ async function waveform(p){
 function validate(s){
   if(!Number.isInteger(s.duration)||s.duration<15||s.duration>60||!Number.isFinite(s.start)||s.start<0||s.start+s.duration>s.seconds+.002)throw Error('片段超出音频范围，请调整起点或时长')
 }
-async function clip(s,match){
+async function clip(s,match,{head=0,tail=0}={}){
   validate(s)
-  const file=resolve(s.file),d=s.duration
+  if(![0,Timeline.intro].includes(head)||![0,Timeline.outro].includes(tail))throw Error('片头或片尾时长无效')
+  const file=resolve(s.file),d=head+s.duration+tail
+  if(s.start+d>s.seconds+.002)throw Error('首尾选段超出音频范围，请调整选段')
   const buf=await ff(['-ss',String(s.start),'-i',file,'-t',String(d),'-map','0:a:0','-vn','-ar','48000','-ac','2','-f','f32le','pipe:1'])
   const data=new Float32Array(buf.buffer,buf.byteOffset,buf.length/4)
   if(data.length<(d-.25)*96000)throw Error('素材不足，请重新定位音频或调整起点')
@@ -102,7 +105,13 @@ async function clip(s,match){
   let sum=0,peak=0
   for(const v of data){sum+=v*v;peak=Math.max(peak,Math.abs(v))}
   const scale=Math.min(.992/Math.max(.001,peak),match?Math.min(6,.125/Math.sqrt(sum/data.length||1)):1)
-  for(let i=0;i<out.length&&i<data.length;i++)out[i]=Math.round(32767*data[i]*scale*Math.min(1,i/38400,(Math.min(data.length,out.length)-1-i)/38400))
+  // Decode one continuous stream, with no gain change at either logo cue.
+  const fadeIn=(head?1.6:.4)*96000,fadeOut=(tail?Timeline.hold:.4)*96000
+  const end=Math.min(data.length,out.length)
+  for(let i=0;i<end;i++){
+    const gain=Math.min(1,i/fadeIn,(end-1-i)/fadeOut)
+    out[i]=Math.round(32767*data[i]*scale*gain)
+  }
   return out
 }
 class ExportJob {
@@ -111,7 +120,7 @@ class ExportJob {
   assert(){if(this.aborted)throw Error('导出已取消')}
   async start(samples){
     this.assert()
-    if(this.encoder||!(samples instanceof Int16Array)||samples.length%96000||samples.length>60*96000)throw Error('无效的音频片段')
+    if(this.encoder||!(samples instanceof Int16Array)||samples.length%96000||samples.length>(60+Timeline.intro+Timeline.outro)*96000)throw Error('无效的音频片段')
     await fs.appendFile(path.join(this.dir,'sound.raw'),Buffer.from(samples.buffer,samples.byteOffset,samples.byteLength))
     this.assert()
     this.expected=samples.length/3200;this.frames=0

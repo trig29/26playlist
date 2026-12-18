@@ -30,6 +30,8 @@ function readProject(file){
   const p=JSON.parse(sync.readFileSync(file,'utf8'))
   if(p.version!==1||!Array.isArray(p.tracks))throw Error('无法识别此版本的工程')
   if(typeof p.title!=='string'||typeof p.author!=='string'||new Set(p.tracks.map(s=>s.id)).size!==p.tracks.length)throw Error('工程数据不完整')
+  if(p.introName!==undefined&&(typeof p.introName!=='string'||p.introName.length>45))throw Error('片头用户名无效')
+  for(const field of ['intro','outro'])if(p[field]!==undefined&&typeof p[field]!=='boolean')throw Error('片头片尾设置无效')
   if(p.customTags!==undefined){
     if(!Array.isArray(p.customTags))throw Error('工程标签列表无效')
     p.customTags.forEach(validateTag)

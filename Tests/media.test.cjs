@@ -54,3 +54,17 @@ test('首尾各 0.4 秒等长淡入和淡出',async()=>{
   for(const at of [t,16-t])assert(Math.abs(peakAt(at)/full-t/.4)<.01)
  }
 })
+test('连续 70 秒首尾音轨，正片两端无淡出或重启，最后三秒渐弱',async()=>{
+ const file=path.join(dir,'full.wav')
+ ff('-f','lavfi','-i','sine=frequency=1000:sample_rate=48000:duration=70',file)
+ const s=await media.inspect(file)
+ s.duration=60
+ const pcm=await media.clip(s,false,{head:6,tail:4})
+ assert.equal(pcm.length,70*96000)
+ const volume=t=>Math.max(...pcm.subarray(Math.round(t*96000),Math.round(t*96000)+192))
+ const full=volume(2)
+ for(const [t,ratio] of [[0,0],[.8,.5],[1.6,1],[5.99,1],[6,1],[65.99,1],[66,1],[67,1],[68.5,.5],[69.99,0]]){
+  assert(Math.abs(volume(t)/full-ratio)<.01,'音量异常 '+t)
+ }
+ assert.equal(pcm.at(-1),0)
+})

@@ -53,3 +53,14 @@ dialog{width:450px;color:var(--white);background:#1c2427;border:1px solid #45505
 #removeLyrics{background:transparent;border-color:transparent;color:var(--soft)}
 #removeLyrics:hover{color:#ffb9a0}
 @media(max-height:820px){.lyricRow{margin-top:6px}.lyricRow button{padding:3px 7px}}
+
+.titles{display:grid;gap:6px;border-top:1px solid var(--line);padding-top:12px}
+.titles .row{justify-content:space-between}.titles button,#segments button{font-size:12px;padding:3px 8px}
+.titles input[type=checkbox]{margin-left:0}.titles .error{font-size:12px;overflow-wrap:anywhere}
+#segments{font-size:12px;font-variant-numeric:tabular-nums;gap:14px;margin-top:6px;flex-wrap:wrap}
+#segments span:not(:empty)::before{content:'';display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:6px;background:currentColor}
+#leadRange{color:#f6cb91}#mainRange{color:var(--accent)}#tailRange{color:#c8bbff}
+#segments+#wavebox{margin-top:6px}.trim{flex-wrap:wrap}
+@media(max-height:820px){aside{gap:8px;padding-top:12px}.titles{gap:4px;padding-top:8px}.queueHead{padding-top:8px;margin-top:0}}
+#bodyStart{width:74px;text-align:center;font-size:12px;padding:3px 4px;margin:0}
+#bodyField{gap:5px}.cut{flex-wrap:wrap}#pauseEdge{color:var(--accent)}

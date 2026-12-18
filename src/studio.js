@@ -6,7 +6,7 @@ for(const [id,x] of [['prev',deck.x-deck.skip],['play',deck.x],['next',deck.x+de
 $('seek').style.left=100*deck.left/1920+'%'
 $('seek').style.width=100*(deck.right-deck.left)/1920+'%'
 const qa=location.search.startsWith('?verify=1')
-const empty=()=>({version:1,title:new Date().getFullYear()+' 年度歌单',author:'',match:true,tracks:[]})
+const empty=()=>({version:1,title:new Date().getFullYear()+' 年度歌单',author:'',introName:'',intro:true,outro:true,match:true,tracks:[]})
 let project=empty(),selected='',active=null,clip=null,peaks=null,art=null,loadVersion=0,position=0
 let playing=false,audioCtx,node,anchor=0,loop=false,draftTimer,noticeTimer,prepareTimer,dragId,exporting=false,cancelled=false,dirty=false
 let artVersion=0,dragOffset=0,sourceKey='',resumeOnLoad=false,animationId=0
@@ -14,6 +14,14 @@ let previous=null,upcoming=null
 const fields={song:'title',artist:'artist',album:'album',date:'date',genre:'genre',note:'note'}
 const current=()=>project.tracks.find(s=>s.id===selected)
 const included=()=>project.tracks.filter(s=>s.enabled)
+const spanFor=s=>Timeline.span(s,project,included())
+function playable(s){
+ const part=spanFor(s)
+ // An invalid title range must still allow editing and auditioning the source.
+ return part.invalid?Timeline.span(s,project,[]):part
+}
+const bodyTrack=(s,part)=>part.head?{...s,start:part.bodyStart}:s
+const finishAt=()=>current().duration+(loop?0:playable(current()).tail)
 const stamp=x=>clock(x)+'.'+Math.floor(x*10+.00001)%10
 const escError=e=>String(e.message||e).replace(/^Error invoking remote method .*?: Error: /,'')
 function notify(msg){
@@ -45,6 +53,8 @@ async function replace(p,keep=false){
  if(!p)return
  if(!keep)await api('detach')
  project=p;$('title').value=p.title;$('author').value=p.author;$('match').checked=p.match
+ $('introName').value=p.introName||''
+ for(const k of ['intro','outro'])$(k).checked=p[k]!==false
  await select(p.tracks[0]?.id||'');dirty=false;await flush()
 }
 function add(parent,tag,className,txt){
@@ -55,7 +65,19 @@ function queue(){
   const nextTrack=following()
   if(upcoming?.key!==(nextTrack?key(nextTrack):undefined))prefetch()
  }
- const listElement=$('queue'),items=included(),sum=items.reduce((a,s)=>a+s.duration,0)
+ const listElement=$('queue'),items=included(),sum=Timeline.total(project,items)
+ const problems=items.map(s=>Timeline.issue(s,Timeline.span(s,project,items))).filter(Boolean)
+ $('spanAlert').hidden=!problems.length;$('spanAlert').textContent=problems.join(' ')
+ $('watchIntro').disabled=!items.length||project.intro===false||items[0].missing||spanFor(items[0]).invalid
+ $('watchOutro').disabled=!items.length||project.outro===false||items.at(-1).missing||spanFor(items.at(-1)).invalid
+ const s=current()
+ if(s&&art){
+  updateTrim()
+  if(sourceKey&&sourceKey!==key(s)){
+   stop();clip=null;position=0;previous=null;$('play').disabled=true
+   clearTimeout(prepareTimer);prepare()
+  }
+ }
  $('summary').textContent=items.length+' 首 · '+clock(sum)
  $('export').disabled=!items.length
  listElement.replaceChildren()
@@ -121,23 +143,36 @@ async function importFiles(files){
 function updateTrim(){
  const s=current();if(!s)return
  $('start').value=stamp(s.start);$('whole').textContent='全长 '+clock(s.seconds)
- $('duration').max=Math.min(60,Math.floor(s.seconds));$('duration').value=s.duration
- $('length').textContent=s.duration+' 秒';$('range').textContent=stamp(s.start)+' – '+stamp(s.start+s.duration)
+ const part=spanFor(s),{head,tail,bodyStart,length}=part
+ $('duration').max=Math.max(s.duration,Math.min(60,Math.floor(part.available)));$('duration').value=s.duration
+ $('segments').hidden=!head&&!tail
+ $('startLabel').textContent=head?'片头起点':'起点'
+ $('bodyField').hidden=!head;$('bodyStart').value=stamp(bodyStart)
+ $('leadRange').textContent=head?'片头 '+head+' 秒':''
+ $('mainRange').textContent='正片 '+stamp(bodyStart)+' – '+stamp(bodyStart+s.duration)
+ $('tailRange').textContent=tail?'片尾 '+tail+' 秒':''
+ $('returnBody').disabled=part.invalid
+ $('length').textContent=s.duration+' 秒';$('range').textContent=stamp(s.start)+' – '+stamp(s.start+length)+' · '+length+' 秒'
  $('seek').max=s.duration
  const canvas=$('wave'),g=canvas.getContext('2d'),w=canvas.width,h=canvas.height
  g.clearRect(0,0,w,h)
- const x=s.start/s.seconds*w,width=s.duration/s.seconds*w
- g.fillStyle='#25493f';g.fillRect(x,0,width,h)
+ const unit=w/s.seconds,x=s.start*unit,body=bodyStart*unit,end=body+s.duration*unit,last=x+length*unit
+ const zones=[[x,body,'#57432b','#f6cb91'],[body,end,'#25493f','#ade5cb'],[end,last,'#3e375b','#c8bbff']]
+ for(const [left,right,fill] of zones){g.fillStyle=fill;g.fillRect(left,0,right-left,h)}
  for(let i=0;i<w;i+=4){
   const a=peaks?peaks[Math.floor(i/w*peaks.length)]*43:0
-  line(g,i,50-a,i,50+a,i>=x&&i<x+width?'#ade5cb':'#516066',2)
+  line(g,i,50-a,i,50+a,zones.find(([l,r])=>i>=l&&i<r)?.[3]||'#516066',2)
  }
- for(const k of [x,x+width])line(g,k,0,k,h,'#cdffe4',5)
+ for(const k of new Set([x,body,end,last]))line(g,k,0,k,h,'#cdffe4',5)
 }
 function paint(){
  if(!active||resumeOnLoad)return
- const page=active.draw($('player'),position,playing,previous)
- $('seek').value=position
+ const edge=position<0||position>current().duration
+ const page=active.draw($('player'),position,playing||edge,previous,!loop&&(playing||edge))
+ $('mark').disabled=edge
+ $('pauseEdge').hidden=!edge
+ $('pauseEdge').textContent=playing?'暂停':position>=finishAt()?'重播':'继续'
+ $('seek').value=clamp(position,0,current().duration)
  const pages=active.pages,p=pages[page]
  for(const [i,b] of [...$('pagebuttons').children].entries())b.classList.toggle('active',i===page)
  $('reading').textContent=pages.length>1?'本页 '+Number((p.end-p.start).toFixed(2))+' 秒':'全程显示'
@@ -145,7 +180,8 @@ function paint(){
 function rebuild(){
  const s=current();if(!s||!art)return
  const songs=included(),i=songs.indexOf(s)
- active=scene(s,project,art,clip?.audio,i<0?project.tracks.indexOf(s):i,i<0?project.tracks.length:songs.length)
+ const part=playable(s)
+ active=scene(bodyTrack(s,part),project,art,clip?.audio,i<0?project.tracks.indexOf(s):i,i<0?project.tracks.length:songs.length,part)
  const issues=active.layout.issues
  $('overflow').hidden=!issues.length
  $('overflow').textContent=issues.length?'排版空间不足，请调整「'+issues.join('、')+'」后再导出。':''
@@ -159,13 +195,13 @@ function rebuild(){
  })
  paint()
 }
-function key(s){return [s.id,s.file,s.start,s.duration,project.match].join('/')}
+function key(s){const {head,tail}=playable(s);return [s.id,s.file,s.start,s.duration,head,tail,project.match].join('/')}
 async function prepare(){
  const s=current();if(!s||s.missing)return
  const k=key(s),v=loadVersion
  sourceKey=k
  try{
-  const pcm=await api('clip',s,project.match)
+  const pcm=await api('clip',s,project.match,playable(s))
   if(v!==loadVersion||sourceKey!==k||key(s)!==k)return
   clip={audio:pcmView(pcm),key:k}
   $('play').disabled=false;rebuild()
@@ -189,7 +225,7 @@ async function select(id,autoplay=false,at=0,from=null,ready=null){
  art=newArt
  if(s.missing)resumeOnLoad=false
  if(ready){
-  clip=ready.clip;node=ready.node;anchor=ready.when;playing=true;resumeOnLoad=false
+  sourceKey=ready.key;clip=ready.clip;node=ready.node;anchor=ready.when;playing=true;resumeOnLoad=false
   node.onended=advance;$('play').disabled=false;position=readTime()
  }
  rebuild()
@@ -197,7 +233,7 @@ async function select(id,autoplay=false,at=0,from=null,ready=null){
  api('waveform',s.file).then(values=>{if(v===loadVersion){peaks=values;updateTrim();$('wave').style.opacity='1'}}).catch(e=>{if(v===loadVersion)report(e)})
  if(ready){animate();prefetch()}else await prepare()
 }
-function readTime(){return playing?clamp(audioCtx.currentTime-anchor,0,current().duration):position}
+function readTime(){return playing?clamp(audioCtx.currentTime-anchor,-playable(current()).head,finishAt()):position}
 function cancelUpcoming(){
  if(upcoming?.node){upcoming.node.stop();upcoming.node.disconnect()}
  upcoming=null
@@ -222,15 +258,15 @@ async function prefetch(){
  try{
   if(loop){
    pending.clip=clip;pending.art=art;pending.node=createSource(clip)
-   pending.node.start(pending.when)
+   pending.node.start(pending.when,playable(s).head,s.duration)
    return
   }
-  const [pcm,pic]=await Promise.all([api('clip',s,project.match),artwork(s)])
+  const [pcm,pic]=await Promise.all([api('clip',s,project.match,playable(s)),artwork(s)])
   if(pending!==upcoming||!playing||following()!==s||key(s)!==pending.key)return
   pending.art=pic
   pending.clip={key:pending.key,audio:pcmView(pcm)}
   pending.node=createSource(pending.clip)
-  pending.node.start(pending.when)
+  pending.node.start(pending.when,playable(s).head)
  }catch(e){if(upcoming===pending){cancelUpcoming();report(e)}}
 }
 function advance(){
@@ -259,26 +295,35 @@ async function play(){
  audioCtx??=new AudioContext({sampleRate:48000});await audioCtx.resume()
  if(before!==clip||exporting)return
  stop()
- if(position>=s.duration-.001)position=0
+ const part=playable(s)
+ if(position>=finishAt()-.001){position=loop?0:-part.head;previous=null}
+ if(loop&&position<0)position=0
  node=createSource(clip);node.onended=advance
- anchor=audioCtx.currentTime-position;node.start(0,position);playing=true;animate();prefetch()
+ anchor=audioCtx.currentTime-position;node.start(0,part.head+position,finishAt()-position);playing=true;animate();prefetch()
 }
-function toggle(){if(playing)pause();else play().catch(report)}
+function toggle(){
+ if(playing)return pause()
+ if(!loop&&position===0&&!previous&&current())position=-playable(current()).head
+ play().catch(report)
+}
 function animate(){if(!playing)return;position=readTime();paint();animationId=requestAnimationFrame(animate)}
 function seek(t){position=t;if(playing)play();else paint()}
 function next(delta,auto=false){
  const list=included(),i=list.indexOf(current())
- if(!list.length||auto&&i===list.length-1){position=current().duration;stop();paint();return}
+ if(!list.length||auto&&i===list.length-1){position=finishAt();stop();paint();return}
  const dest=list[(i+delta+list.length)%list.length]
- select(dest.id,auto||playing,0,playing?active.endpoint(previous,auto?current().duration:position):null)
+ select(dest.id,auto||playing,0,playing&&position>=0&&position<=current().duration?active.endpoint(previous,auto?current().duration:position):null)
 }
 function trim(at,d){
  const s=current();if(!s)return
  const resume=playing||resumeOnLoad
  stop();resumeOnLoad=resume;clip=null;position=0
- s.duration=clamp(Math.round(d),15,Math.min(60,Math.floor(s.seconds)))
- s.start=clamp(Math.round(at*10)/10,0,Math.floor((s.seconds-s.duration)*10)/10)
- sourceKey='';updateTrim();queue();rebuild();changed()
+ const {available}=spanFor(s)
+ const limit=available>=15&&d<=available?available:s.seconds
+ s.duration=clamp(Math.round(d),15,Math.min(60,Math.floor(limit)))
+ s.start=clamp(Math.round(at*10)/10,0,Math.floor((limit-s.duration)*10)/10)
+ previous=null
+ sourceKey='';queue();rebuild();changed()
  clearTimeout(prepareTimer);prepareTimer=setTimeout(prepare,150)
 }
 function waveTime(event){
@@ -287,20 +332,25 @@ function waveTime(event){
 }
 $('wave').onpointerdown=e=>{
  const s=current(),t=waveTime(e)
- dragOffset=t>=s.start&&t<=s.start+s.duration?t-s.start:0
+ dragOffset=t>=s.start&&t<=s.start+spanFor(s).length?t-s.start:0
  $('wave').setPointerCapture(e.pointerId);trim(t-dragOffset,s.duration)
 }
 $('wave').onpointermove=e=>{if($('wave').hasPointerCapture(e.pointerId))trim(waveTime(e)-dragOffset,current().duration)}
 $('duration').oninput=()=>trim(current().start,+$('duration').value)
-$('start').onchange=()=>{
- const v=$('start').value.trim().replace('：',':').split(':').map(Number)
+for(const field of ['start','bodyStart']){
+ $(field).onchange=()=>{
+ const v=$(field).value.trim().replace('：',':').split(':').map(Number)
  const t=v.length===2?v[0]*60+v[1]:v[0]
- if(Number.isFinite(t))trim(t,current().duration);else updateTrim()
+ if(!Number.isFinite(t))return updateTrim()
+ const head=field==='bodyStart'?spanFor(current()).head:0
+ if(t<head&&head)notify('片头需要前面 6 秒音频，正片最早从 0:06 开始。')
+ trim(t-head,current().duration)
+ }
+ $(field).onkeydown=e=>{if(e.key==='Enter')e.target.blur()}
 }
-$('start').onkeydown=e=>{if(e.key==='Enter')e.target.blur()}
 $('seek').oninput=()=>seek(+$('seek').value)
 $('match').onchange=()=>{project.match=$('match').checked;if(current())trim(current().start,current().duration);changed()}
-for(const k of ['title','author'])$(k).oninput=()=>{project[k]=$(k).value;changed();rebuild()}
+for(const k of ['title','author','introName'])$(k).oninput=()=>{project[k]=$(k).value;changed();rebuild()}
 for(const [id,k] of Object.entries(fields))$(id).oninput=()=>{
  const s=current();s[k]=$(id).value
  if(!s.art&&['title','artist'].includes(k))art=fallback(s)
@@ -434,12 +484,37 @@ on('relink',async()=>{
 })
 on('less',()=>trim(current().start-.1,current().duration))
 on('more',()=>trim(current().start+.1,current().duration))
-on('mark',()=>trim(current().start+readTime(),current().duration))
+on('mark',()=>{
+ const s=current(),at=readTime()
+ // Reserve the preceding intro when marking a body cue.
+ trim(s.start+at,s.duration)
+})
 on('play',toggle);on('prev',()=>next(-1));on('next',()=>next(1))
-on('loop',()=>{loop=!loop;if(playing)prefetch();$('loop').setAttribute('aria-pressed',String(loop))})
-on('previewPart',()=>{loop=false;$('loop').setAttribute('aria-pressed','false');position=current().duration-3;return play()})
+function setLoop(value){
+ loop=value;$('loop').setAttribute('aria-pressed',String(loop))
+}
+on('loop',()=>{
+ const resume=playing
+ position=readTime();stop();setLoop(!loop)
+ if(position<0||position>=current().duration)position=0
+ if(resume)return play()
+ paint()
+})
+for(const field of ['intro','outro'])$(field).onchange=()=>{
+ project[field]=$(field).checked;changed();queue();rebuild()
+}
+async function previewEdge(opening){
+ const s=opening?included()[0]:included().at(-1)
+ if(!s)return
+ setLoop(false)
+ await select(s.id,true,opening?-spanFor(s).head:s.duration-3)
+}
+on('watchIntro',()=>previewEdge(true));on('watchOutro',()=>previewEdge(false))
+on('pauseEdge',toggle)
+on('returnBody',()=>{previous=null;position=0;return play()})
+on('previewPart',()=>{setLoop(false);position=current().duration-3;return play()})
 on('new',async()=>{if(await canReplace())await replace(empty())})
-on('example',async()=>{if(await canReplace())await replace({...empty(),tracks:await api('demos')})})
+on('example',async()=>{if(await canReplace())await replace({...empty(),introName:'小满',tracks:await api('demos')})})
 on('open',async()=>{if(await canReplace())await replace(await api('open'),true)})
 on('save',()=>save());on('copy',()=>save(true))
 for(const id of ['add','first'])on(id,async()=>importFiles(await api('select','audio')))
@@ -486,16 +561,21 @@ async function exportVideo(single=false){
  if(busy||exporting)return
  const p=structuredClone(project),list=single?p.tracks.filter(s=>s.id===selected):p.tracks.filter(s=>s.enabled)
  if(!list.length)throw Error('请先选择至少一首要导出的歌曲')
- for(const s of list){
-  const issues=preflight(s,p,s.enabled?included().length:list.length).layout.issues
+ const all=p.tracks.filter(x=>x.enabled)
+ const parts=list.map(s=>{
+  const part=Timeline.span(s,p,all)
+  if(!single&&part.invalid)throw Error(Timeline.issue(s,part))
+  const track=bodyTrack(s,part.invalid?{head:0}:part)
+  const issues=preflight(track,p,s.enabled?all.length:list.length).layout.issues
   if(issues.length)throw Error('第 '+(p.tracks.indexOf(s)+1)+' 首《'+s.title+'》的'+issues.join('、')+'超出排版空间，请调整后导出。')
   if(s.missing)throw Error(s.title+' 缺少音频，请重新定位')
   if(chars(s.note).length>380)throw Error(s.title+' 的乐评超过 380 字，请先删减')
- }
+  return {track,source:single?track:s,span:single?Timeline.span(track,p,[]):part}
+ })
  pause();busy=true
  try{if(!await api('exportStart',single?list[0].title:p.title||'年度歌单'))return}finally{busy=false}
  exporting=true;cancelled=false
- const dialog=$('modal'),progress=dialog.querySelector('progress'),total=list.reduce((sum,s)=>sum+s.duration*30,0)
+ const dialog=$('modal'),progress=dialog.querySelector('progress'),total=parts.reduce((sum,x)=>sum+x.span.length*30,0)
  $('showFile').hidden=true;$('cancel').textContent='取消导出';$('cancel').disabled=false
  progress.value=0;progress.hidden=false;$('jobTitle').textContent='正在导出 · 1080p / 30 fps';dialog.showModal()
  const target=canvas(1920,1080);let frameCount=0,outgoing=null
@@ -503,12 +583,13 @@ async function exportVideo(single=false){
  try{
   for(const [i,s] of list.entries()){
    check();$('jobDesc').textContent=(i+1)+' / '+list.length+'  ·  '+s.title+'  ·  读取音频'
-   const pcm=await api('clip',s,p.match),image=await artwork(s)
-   const all=p.tracks.filter(x=>x.enabled),n=all.indexOf(s)
-   const screen=scene(s,p,image,pcmView(pcm),n<0?i:n,n<0?list.length:all.length)
+   const {source,track,span}=parts[i]
+   const pcm=await api('clip',source,p.match,span),image=await artwork(s)
+   const n=all.indexOf(s)
+   const screen=scene(track,p,image,pcmView(pcm),n<0?i:n,n<0?list.length:all.length,span)
    check();await api('start',pcm)
-   for(let frame=0;frame<s.duration*30;frame++){
-    check();screen.draw(target,frame/30,true,outgoing)
+   for(let frame=0;frame<span.length*30;frame++){
+    check();screen.draw(target,(frame-span.head*30)/30,true,outgoing,true)
     await api('frame',await bytes(target,'image/jpeg'))
     frameCount++
     if(frame%10===0){
@@ -543,7 +624,7 @@ async function trialGrain(){
  for(const strength of [0,.01,.025]){
   grainStrength=strength
   await api('exportStart','grain')
-  const pcm=await api('clip',s,project.match)
+  const pcm=await api('clip',s,project.match,playable(s))
   await api('start',pcm.slice(0,96000*4))
   for(let i=0;i<120;i++){
    active.draw(target,2+i/30,true)
@@ -654,6 +735,38 @@ async function checkStudio(){
   await api('qaDone',!!out)
   return
  }
+ const until=async(test,msg)=>{
+  for(let n=0;n<120;n++){
+   if(test())return
+   await new Promise(r=>setTimeout(r,50))
+  }
+  throw Error(msg)
+ }
+ assert($('summary').textContent.includes('1:35')&&$('bodyStart').value==='0:06.0','片头片尾时长或正片起点错误')
+ assert(clip.audio.data[0].length===26*48000&&active.lyrics.cues[1].ms===900,'片头偏移未应用')
+ $('introName').value='河畔';$('introName').dispatchEvent(new Event('input'))
+ await previewEdge(true)
+ assert(playing&&readTime()< -5,'片头预览未从黑场开始')
+ pause();seek(-3);await png('opening',$('player'))
+ await api('qaScreen','titleeditor')
+ seek(-.15);await play()
+ await until(()=>readTime()>.12,'正片未连续播放')
+ assert(playing&&readTime()<.6,'正片时钟偏移')
+ pause()
+ $('bodyStart').value='0:12.5';$('bodyStart').dispatchEvent(new Event('change'))
+ await until(()=>clip&&clip.key===key(current()),'首曲截取失败')
+ assert(current().start===6.5&&$('start').value==='0:06.5','片头与正片起点未联动')
+ trim(0,20)
+ await previewEdge(false)
+ assert(playing&&position>=22&&clip.audio.data[0].length===29*48000,'片尾试听时长异常')
+ seek(24.9)
+ await until(()=>readTime()>25.2,'片尾时钟中断')
+ pause();seek(27);await png('closing',$('player'))
+ await select(first)
+ $('intro').click();$('outro').click()
+ await until(()=>clip&&clip.key===key(current()),'关闭片头后音频范围未恢复')
+ assert($('summary').textContent.includes('1:25')&&clip.audio.data[0].length===20*48000,'正片时长变化')
+ console.log('Checked titles, audio offset and trim controls')
  project.tracks.pop();queue();rebuild()
  assert(active.lyrics?.bilingual&&active.lyrics.cues[1].sub==='你在雾气里画了一艘船','未识别双语')
  $('showLyrics').click();assert(!active.lyrics,'歌词开关未隐藏')
@@ -669,13 +782,6 @@ async function checkStudio(){
  $('pagebuttons').children[2].click()
  assert(position===10&&+$('seek').value===10,'乐评页定位失败 '+position)
  await play()
- const until=async(test,msg)=>{
-  for(let n=0;n<120;n++){
-   if(test())return
-   await new Promise(r=>setTimeout(r,50))
-  }
-  throw Error(msg)
- }
  await until(()=>readTime()>10.2,'音频时钟未启动')
  pause()
  assert(position>10.1&&position<12,'播放时钟异常 '+position)
@@ -730,6 +836,7 @@ async function checkStudio(){
  items[0].start=2.6;items[2].start=1.2
  ;[items[1],items[2]]=[items[2],items[1]]
  await api('qaSave',project);await replace(await api('qaOpen'),true)
+ assert(project.introName==='河畔'&&!project.intro&&!project.outro,'片头片尾设置未保存')
  assert(current().titleTag.text==='年度私藏'&&current().albumTag.text==='Best Album Pick'&&project.customTags[0].color==='#aedcfc','工程标签读写失败')
  assert(active.lyrics?.cues[1].ms===600&&current().lyrics.delay===100,'未保留歌词偏移或片段定位异常')
  adjustLyrics(0)
@@ -746,7 +853,7 @@ async function checkStudio(){
 async function boot(){
  try{
   const draft=qa?null:await api('draft')
-  await replace(draft||{...empty(),tracks:await api('demos')})
+  await replace(draft||{...empty(),introName:'小满',tracks:await api('demos')})
   dirty=!!draft
   if(qa)await checkStudio()
  }catch(e){

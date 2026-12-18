@@ -220,11 +220,6 @@ function sleevePose(lyrics){
 function coverLayer(art,{side,y},old=null,blend=1,layer=canvas(1920,1080)){
  const x=deck.x-side/2,g=layer.getContext('2d')
  g.clearRect(0,0,layer.width,layer.height)
- const shade=g.createLinearGradient(0,0,0,1080)
- shade.addColorStop(0,'#050d1844');shade.addColorStop(.35,'#050d180f');shade.addColorStop(1,'#07132491')
- g.fillStyle=shade;g.fillRect(0,0,1920,1080)
- const veil=g.createLinearGradient(300,0,1480,0);veil.addColorStop(0,'#09142300');veil.addColorStop(1,'#06121d5a')
- g.fillStyle=veil;g.fillRect(0,0,1920,1080)
  g.save();g.beginPath();g.roundRect(x,y,side,side,18);g.fillStyle='#081419'
  for(const [blur,dy,color] of [[65,22,'#020b1660'],[12,5,'#030b194f']]){
   g.shadowBlur=blur;g.shadowOffsetY=dy;g.shadowColor=color;g.fill()
@@ -241,11 +236,59 @@ function coverLayer(art,{side,y},old=null,blend=1,layer=canvas(1920,1080)){
  g.strokeStyle=edge;g.lineWidth=2.4;g.stroke();g.restore()
  return layer
 }
+let backdropVeil
+function shadeBackground(target){
+ if(!backdropVeil){
+  backdropVeil=canvas(1920,1080)
+  const g=backdropVeil.getContext('2d')
+  const shade=g.createLinearGradient(0,0,0,1080)
+  shade.addColorStop(0,'#050d1844');shade.addColorStop(.35,'#050d180f');shade.addColorStop(1,'#07132491')
+  g.fillStyle=shade;g.fillRect(0,0,1920,1080)
+  const veil=g.createLinearGradient(300,0,1480,0);veil.addColorStop(0,'#09142300');veil.addColorStop(1,'#06121d5a')
+  g.fillStyle=veil;g.fillRect(0,0,1920,1080)
+ }
+ target.drawImage(backdropVeil,0,0)
+}
+
+// The player and both titles share the same vector mark and measured text.
+function makeWordmark(g,layout,project){
+ const {header}=layout,ink='#fffaf3'
+ const width=89+Math.max(...(header?.widths||[0]))
+ const zoom=Math.min(3.5,1480/width,206/Math.max(56,header?.height||0))
+ const owner=project.introName?.trim()||project.author.trim()
+ const name=Layout.fit(g,owner?owner+' 的':'我的',1490,500,Layout.sizes(68,20))
+ function mark(g,amount=0,center=540,opacity=1){
+  const scale=1+(zoom-1)*amount
+  const x=104+(960-width*zoom/2-104)*amount
+  const y=88+(center-88)*amount
+  g.save();g.globalAlpha=opacity;g.translate(x,y);g.scale(scale,scale)
+  ;[18,36,48,29,14].forEach((h,i)=>line(g,4+i*14,-h/2,4+i*14,h/2,ink,8))
+  if(header)paintRun(g,header,89,-header.height/2,ink)
+  g.restore()
+ }
+ function motion(f){
+  const x=clamp(f,0,1)
+  return x*x*x*(10+x*(-15+6*x))
+ }
+ function opening(g,t){
+  const holdEnd=1.6+Timeline.hold
+  const appear=ease((t-.23)/.68),leave=ease((t-holdEnd)/.37)
+  if(name&&leave<1){
+   g.save();g.globalAlpha=appear*(1-leave)*.94
+   paintRun(g,name,960-name.widths[0]/2,437-name.height/2+16*(1-appear)-9*leave,ink)
+   g.restore()
+  }
+  const title=ease((t-.89)/.71),move=motion((t-holdEnd-.37)/(Timeline.intro-holdEnd-.37))
+  mark(g,1-move,604+22*(1-title),title)
+ }
+ function closing(g,t){
+  mark(g,motion((t-.16)/(Timeline.outro-Timeline.hold-.16)))
+ }
+ return {mark,opening,closing}
+}
 function frameLayer(layout,total){
  const layer=canvas(1920,1080),g=layer.getContext('2d')
- ;[18,36,48,29,14].forEach((h,i)=>line(g,108+i*14,88-h/2,108+i*14,88+h/2,'#fffaf3',8))
- const {header,by}=layout
- if(header)paintRun(g,header,193,88-header.height/2,'#fffaf3')
+ const {by}=layout
  const totalWidth=digits(g,pad(total),1816,88,32,'#ffffffd9',500,true)
  const slash=1816-totalWidth-32
  text(g,'/',slash-5,88,28,'#ffffff80')
@@ -470,11 +513,12 @@ function grain(g,strength){
  }
  g.save();g.globalAlpha=strength;g.fillStyle=g.createPattern(grainTile,'repeat');g.fillRect(0,0,1920,1080);g.restore()
 }
-function scene(s,project,art,audio,idx,total){
+function scene(s,project,art,audio,idx,total,part={head:0,tail:0}){
  const small=canvas(192,108),bg=small.getContext('2d'),temp=canvas(1,1).getContext('2d')
  const pages=pagesFor(temp,s.note,s.duration),palette=sampleCover(art),accent=palette[4]
  const skin={palette,seed:chars(s.id).reduce((a,x)=>a+x.charCodeAt(0),0)%100}
  const {layout,lyrics}=preflight(s,project,total)
+ const wordmark=makeWordmark(temp,layout,project)
  const pose=sleevePose(lyrics)
  const cover=coverLayer(art,pose),{layer,ordinalRight}=frameLayer(layout,total),info=infoLayer(layout,pages,palette[3])
  function transport(t,playing){
@@ -484,7 +528,7 @@ function scene(s,project,art,audio,idx,total){
    fraction:clamp(t/s.duration,0,1),accent}
  }
  const spectrum=audio?makeSpectrum(audio):null
- let movingCover
+ let movingCover,fadeLayer
  function transition(t,previous){
   if(!previous||t>=sleeveTime)return {pose,accent,blend:1}
   const u=ease(t/sleeveTime),tint=ease(t/.6)
@@ -526,28 +570,52 @@ function scene(s,project,art,audio,idx,total){
   }
   return {bg:snapshot,art:image,pose:state.pose,accent:state.accent,elapsed:(previous?.elapsed||0)+t,transport:panel}
  }
- function draw(c,t,playing,previous=null){
-  const g=c.getContext('2d',{alpha:false})
-  g.setTransform(c.width/1920,0,0,c.height/1080,0,0)
-  const from=playing?previous:null,state=transition(t,from)
-  backdrop(t,from)
-  g.drawImage(small,0,0,1920,1080);grain(g,grainStrength)
+ function draw(c,time,playing,previous=null,film=false){
+  const target=c.getContext('2d',{alpha:false})
+  target.setTransform(c.width/1920,0,0,c.height/1080,0,0)
+  const intro=film&&part.head&&!previous,ending=film&&part.tail
+  const from=playing?previous:null,t=clamp(time,0,s.duration)
+  backdrop(time,from)
+  target.drawImage(small,0,0,1920,1080);grain(target,grainStrength);shadeBackground(target)
+  if(intro&&time<0){
+   const at=time+part.head
+   wordmark.opening(target,at)
+   target.save();target.fillStyle='#000';target.globalAlpha=1-ease(at/1.25)
+   target.fillRect(0,0,1920,1080);target.restore()
+   return 0
+  }
+  const tail=time-s.duration
+  const opacity=ending&&tail>=0?1-ease(tail/.51):intro?ease(t/.56):1
+  let page=tail>=0?pages.length-1:0
+  if(opacity>0&&opacity<1){
+   fadeLayer??=canvas(1920,1080)
+   const ctx=fadeLayer.getContext('2d')
+   ctx.clearRect(0,0,1920,1080)
+   page=body(ctx,t,playing,previous,from,intro,ending)
+   target.save();target.globalAlpha=opacity;target.drawImage(fadeLayer,0,0);target.restore()
+  }else if(opacity===1)page=body(target,t,playing,previous,from,intro,ending)
+  if(ending&&tail>=0)wordmark.closing(target,tail)
+  else wordmark.mark(target)
+  return page
+ }
+ function body(g,t,playing,previous,from,intro,ending){
+  const state=transition(t,from)
   if(from&&t<sleeveTime){
    movingCover??=canvas(1920,1080)
    g.drawImage(coverLayer(art,state.pose,from.art,state.blend,movingCover),0,0)
   }else g.drawImage(cover,0,0)
-  if(playing&&!from&&t<.4){
+  if(playing&&!from&&!intro&&t<.4){
    g.save();g.globalAlpha=1-ease(t/.4)
    g.fillStyle=palette[0];g.fillRect(0,0,1920,1080);g.restore()
   }
   g.drawImage(layer,0,0)
   let i=pages.findIndex(p=>p.end>t);if(i<0)i=pages.length-1
-  const out=playing?ease((s.duration-t)/.4):1
+  const out=playing&&!ending?ease((s.duration-t)/.4):1
   const alpha=playing?ease((t-.4)/.65)*out:1
   g.save()
   g.globalAlpha=alpha;g.translate(0,12*(1-alpha));g.drawImage(info,0,0)
   if(spectrum){
-   const levels=spectrum(t)
+   const levels=spectrum(t+part.head)
    const bottom=Math.min(layout.yMeta-16,layout.yArtist+(layout.artist?.height||50)/2+28)
    const fill=g.createLinearGradient(0,bottom-80,0,bottom)
    fill.addColorStop(0,'#ffffff');fill.addColorStop(.5,accent);fill.addColorStop(1,accent+'66')
@@ -563,7 +631,7 @@ function scene(s,project,art,audio,idx,total){
   // When the large sleeve rises, reveal lyrics only once the first row clears it.
   lyrics?.draw(g,t,playing,out,from?.pose.side>pose.side ? .54 : .2)
   turntable(g,(previous?.elapsed||0)+t,playing,state.accent)
-  drawTransport(g,transport(t,playing),t<transportTime?from?.transport:null,t,ordinalRight)
+  drawTransport(g,transport(t,playing&&!(ending&&t===s.duration)),t<transportTime?from?.transport:null,t,ordinalRight)
   return i
  }
  return {draw,pages,endpoint,lyrics,layout,palette}
