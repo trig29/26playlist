@@ -37,10 +37,56 @@ async function cover(p){
   if(!path.isAbsolute(p)||!/\.(png|webp|jpg|jpeg|bmp)$/i.test(p))throw Error('请选择 PNG、JPG 或 WebP 封面')
   return extract(p)
 }
-async function extract(p){
-  const bytes=await ff(['-i',p,'-map','0:v:0','-frames:v','1','-vf','scale=1000:1000:force_original_aspect_ratio=decrease','-q:v','2','-c:v','mjpeg','-f','image2pipe','pipe:1'])
+const jpegArgs=['-frames:v','1','-vf','scale=1000:1000:force_original_aspect_ratio=decrease','-q:v','2','-c:v','mjpeg','-f','image2pipe','pipe:1']
+function jpeg(bytes){
   if(!bytes.length)throw Error('无法读取封面')
   return 'data:image/jpeg;base64,'+bytes.toString('base64')
+}
+async function extract(p,stream='0:v:0'){
+  return jpeg(await ff(['-i',p,'-map',stream,...jpegArgs]))
+}
+async function webCover(bytes){
+  if(bytes.length<12)throw Error('封面数据不完整')
+  const codec=bytes[0]===255&&bytes[1]===216?'mjpeg':bytes.readUInt32BE(0)===0x89504e47?'png':
+    bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP'?'webp':''
+  if(!codec)throw Error('不支持的封面格式')
+  const job=launch('ffmpeg',['-nostdin','-protocol_whitelist','pipe','-f','image2pipe','-c:v',codec,
+    '-max_pixels','24000000','-i','pipe:0',...jpegArgs],'pipe')
+  job.child.stdin.end(bytes)
+  return jpeg(await job.done)
+}
+function metadata(info,audio){
+  const tags=Object.create(null)
+  for(const group of [info.format?.tags,audio?.tags]){
+    for(const [key,value] of Object.entries(group||{})){
+      const v=String(value).trim()
+      if(v)tags[key.toLowerCase().replace(/[^a-z0-9]/g,'')]=v
+    }
+  }
+  const get=(...keys)=>keys.map(k=>tags[k]).find(Boolean)||''
+  const date=get('releasedate','datereleased','tdrl','date','originaldate','originalreleasedate','tdor','tdrc','year','originalyear','tyer','wmoriginalreleaseyear','wmoriginalreleasetime','wmyear')
+  const genre=get('genre','genres','tcon','wmgenre','style','styles','musicgenre')
+  return {title:get('title'),artist:get('artist','albumartist'),album:get('album'),
+    date:date.replace(/^(\d{4}-\d{2}-\d{2})T.*$/,'$1'),genre}
+}
+async function localCover(file,info){
+  const priority=s=>/front|正面|封面/i.test([s.tags?.comment,s.tags?.title].join(' '))?2:s.disposition?.attached_pic?1:0
+  const pics=info.streams.filter(s=>s.codec_type==='video'&&(s.disposition?.attached_pic||
+    ['mjpeg','png','webp','bmp'].includes(s.codec_name))).sort((a,b)=>priority(b)-priority(a))
+  for(const stream of pics){
+    try{return await extract(file,'0:'+stream.index)}catch{}
+  }
+  const stem=file.slice(0,-path.extname(file).length)
+  for(const ext of ['jpg','jpeg','png','webp','JPG','JPEG','PNG','WEBP']){
+    const name=stem+'.'+ext
+    if(existsSync(name))try{return await cover(name)}catch{}
+  }
+  return ''
+}
+async function localDetails(p,needArt=true){
+  const file=resolve(p),info=await probe(file)
+  const audio=info.streams.find(x=>x.codec_type==='audio')
+  return {...metadata(info,audio),art:needArt?await localCover(file,info):''}
 }
 async function readLyrics(file){
   if(!path.isAbsolute(file)||!/[.]lrc$/i.test(file))throw Error('请选择本机 LRC 歌词')
@@ -65,16 +111,15 @@ async function inspect(p){
   const file=resolve(p),info=await probe(file),audio=info.streams.find(x=>x.codec_type==='audio')
   const seconds=Number(audio?.duration||info.format.duration)
   if(!audio||!Number.isFinite(seconds)||seconds<15)throw Error('没有可用的音频或时长不足 15 秒')
-  const tags=Object.fromEntries(Object.entries({...info.format.tags,...audio.tags}).map(([k,v])=>[k.toLowerCase(),String(v)]))
-  let title=tags.title?.trim(),artist=tags.artist?.trim()||tags.album_artist?.trim()||''
+  let {title,artist,album,date,genre}=metadata(info,audio)
   const stem=path.parse(file).name
   // Only infer an artist from an untagged, explicitly delimited filename.
   if(!title&&!artist){
     const pair=stem.replace(/^\d{1,3}\s*[-.]\s+/,'').match(/^(.+?)\s+[-–—]\s+(.+)$/)
     if(pair&&!/^\d+$/.test(pair[1])){artist=pair[1].trim();title=pair[2].trim()}
   }
-  const art=info.streams.some(x=>x.disposition?.attached_pic)?await extract(file).catch(()=>''):''
-  return {id:randomUUID(),file:p,seconds,lyrics:await sidecar(file),title:title||stem,artist,album:tags.album||'',date:tags.date||tags.year||'',genre:tags.genre||'',art,note:'',start:0,duration:Math.min(20,Timeline.floorStep(seconds)),enabled:true}
+  const art=await localCover(file,info)
+  return {id:randomUUID(),file:p,seconds,lyrics:await sidecar(file),title:title||stem,artist,album,date,genre,art,note:'',start:0,duration:Math.min(20,Timeline.floorStep(seconds)),enabled:true}
 }
 async function demos(){
   const names=[['末班渡轮','南岸来信','离岸以后','2026.04.17','Dream Pop'],['Side B','June Arcade','Turn It Over','2024.08.02','Indie Rock'],['凌晨一点','折返线','夜间公路','2025.11.21','Ambient'],
@@ -163,4 +208,4 @@ class ExportJob {
     await fs.rm(this.dir,{recursive:true,force:true})
   }
 }
-module.exports={readLyrics,validate,inspect,cover,clip,waveform,demos,probe,resolve,ExportJob}
+module.exports={webCover,metadata,localDetails,readLyrics,validate,inspect,cover,clip,waveform,demos,probe,resolve,ExportJob}

@@ -4,6 +4,7 @@ const media=require('./media.cjs')
 const Lyrics=require('./lyrics.js')
 const qa=!app.isPackaged&&process.argv.includes('--verify')
 const LRCLIB=require('./lrclib.cjs')
+const catalog=require('./catalog.cjs').client(qa?require('../Tests/catalog-fixture.cjs'):undefined)
 const online=require('./providers.cjs').client(qa?require('../Tests/lookup-fixture.cjs'):undefined)
 let candidates=[],searchVersion=0
 const showcase=qa&&process.argv.includes('--showcase')
@@ -71,6 +72,10 @@ async function saveLyricFile(record,stem){
   return path.basename(file)
 }
 const api={
+  localDetails:media.localDetails,
+  catalogSearch:catalog.search,
+  catalogDetail:catalog.detail,
+  catalogCancel:catalog.cancel,
   searchLyrics:async query=>{
     const version=++searchVersion
     candidates=[]

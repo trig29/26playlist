@@ -158,3 +158,33 @@ dialog{width:450px;color:var(--white);background:#1c2427;border:1px solid #45505
 #reviewStrip{margin-top:10px;padding:6px 9px 6px 12px;border-radius:8px;background:#243631;font-size:12px}
 #reviewExit{background:transparent;border:0}
 #editor:has(#reviewStrip:not([hidden])) #returnBody{display:none}
+
+/* Release metadata */
+#metaBatch{padding:5px 8px;font-size:12px;margin-top:-6px}
+#metaDialog{width:min(880px,94vw)}
+#metaHeading,#metaRunTitle{font-size:18px}
+#metaClose{border:0;background:transparent;font-size:20px;line-height:1;padding:5px}
+#metaForm{display:grid;grid-template-columns:1.2fr 1fr auto;align-items:end;gap:12px;margin:12px 0}
+#metaSummary,#metaStatus,#metaLoading,#metaRunCount{font-size:12px;color:var(--soft)}
+#metaSummary{margin-bottom:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#metaPanels{display:grid;grid-template-columns:41% 59%;border:1px solid #384247;background:#13191c;border-radius:12px;overflow:hidden}
+#metaPanels section{min-width:0}
+#metaPanels section+section{border-left:1px solid var(--line)}
+#metaList{height:clamp(308px,42vh,388px);overflow:auto}
+#metaList button{display:grid;gap:3px;justify-content:stretch;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:12px 14px;width:100%}
+#metaList button:hover{background:#222c2d}
+#metaList button[aria-pressed=true]{background:#233934;box-shadow:inset 3px 0 var(--accent)}
+#metaList small,#metaList b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#metaList small{font-size:12px;color:var(--soft)}
+#metaList small:first-child,#metaSource,#metaRunCount{color:var(--accent)}
+#metaCompare{padding:6px 16px}
+.metaGrid{display:grid;grid-template-columns:96px repeat(2,minmax(0,1fr));align-items:center;gap:10px;padding:12px 0;overflow-wrap:anywhere}
+.metaGrid span{display:block;max-height:44px;overflow:auto}
+.metaGrid img{display:block;width:min(100%,14vh,140px);aspect-ratio:1;object-fit:cover;border-radius:6px}
+#metaCompare>.metaGrid{font-size:12px;color:var(--soft)}
+#metaFields .metaGrid{border-top:1px solid var(--line)}
+#metaFields label{color:var(--white);font-size:13px}
+#metaLoading{padding:28px 16px;text-align:center}
+#metaRun{width:min(740px,94vw)}
+#metaResults{max-height:52vh;overflow:auto;background:#13191c;border:1px solid var(--line);border-radius:12px}
+#metaResults .batchItem{grid-template-columns:26px minmax(0,1fr) minmax(0,1.25fr) auto}

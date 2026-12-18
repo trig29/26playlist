@@ -76,9 +76,9 @@ async function replace(p,keep=false){
 function add(parent,tag,className,txt){
  const el=document.createElement(tag);el.className=className;el.textContent=txt||'';parent.append(el);return el
 }
-const batch=setupLyricBatch()
+const batch=setupLyricBatch(),catalogUI=setupCatalog()
 function queue(){
- batch.refresh()
+ catalogUI.refresh();batch.refresh()
  if(playing){
   const nextTrack=following()
   if(upcoming?.key!==(nextTrack?key(nextTrack):undefined))prefetch()
@@ -508,7 +508,7 @@ function scheduleLookup(autoplay=false){
  hint.textContent='也可拖入 LRC 文件'
  if(autoplay||!$('autoLookup').checked||!s||s.lyrics||s.missing||!s.title.trim())return
  lookupTimer=setTimeout(async()=>{
-  if(s!==current()||s.lyrics||playing||exporting||$('lookup').open||$('batch').open)return
+  if(s!==current()||s.lyrics||playing||exporting||document.querySelector('dialog[open]'))return
   hint.textContent='正在匹配…'
   try{
    const {title,artist,album,seconds}=s
@@ -583,6 +583,7 @@ on('relink',async()=>{
  batch.edited(s)
  Object.assign(s,{file,seconds:info.seconds,missing:false});s.duration=Math.min(s.duration,Timeline.floorStep(s.seconds))
  s.start=Math.min(s.start,Timeline.floorStep(s.seconds-s.duration));if(!s.art)s.art=info.art
+ for(const k of ['date','genre'])if(!s[k].trim())s[k]=info[k]
  changed();await select(s.id)
 })
 on('less',()=>trim(current().start-.1))
@@ -848,8 +849,8 @@ async function checkStudio(){
   await api('qaDone',!!out)
   return
  }
- const until=async(test,msg)=>{
-  for(let n=0;n<120;n++){
+ const until=async(test,msg,limit=120)=>{
+  for(let n=0;n<limit;n++){
    if(test())return
    await new Promise(r=>setTimeout(r,50))
   }
@@ -962,6 +963,42 @@ async function checkStudio(){
  await until(()=>$('reviewStrip').hidden&&$('batchReview').textContent==='核对记录','核对未结束')
  await replace(beforeBatch,true)
  console.log('Checked batch selection, stop/retry, manual corrections and saved review progress')
+ const beforeCatalog=structuredClone(project)
+ const testSong=current()
+ Object.assign(testSong,{date:'',genre:'自定风格',art:''})
+ await select(first)
+ assert(!$('metaBatch').hidden&&$('metaBatch').textContent.includes('1 首'),'缺少批量资料入口')
+ $('metaStart').click()
+ const field=k=>$('metaFields').querySelector('[data-key="'+k+'"]')
+ await until(()=>$('metaDialog').open&&field('art')?.checked,'资料候选与封面未加载')
+ assert(field('date').checked&&!field('genre').checked&&$('metaList').children.length===3,'覆盖了非空资料或缺少曲库')
+ await new Promise(r=>setTimeout(r,250))
+ await api('qaScreen','catalog')
+ $('metaList').children[1].click()
+ await until(()=>!$('metaCompare').hidden&&$('metaSource').textContent==='iTunes','切换曲库失败')
+ assert(field('art').disabled&&!field('genre').checked,'纯文字来源不应提供封面')
+ field('genre').click();field('date').click()
+ $('metaApply').click()
+ await until(()=>!$('metaDialog').open&&testSong.genre==='Alternative'&&clip,'单独更改风格失败')
+ assert(!testSong.date&&!testSong.art&&$('genre').value==='Alternative','未勾选的资料被改写')
+ project.tracks[1].date=''
+ const extra={...testSong,id:'qa-copy',genre:'',enabled:false}
+ project.tracks.push(extra)
+ const savedArt=project.tracks[1].art
+ queue();$('metaBatch').click()
+ await until(()=>$('metaRun').open&&$('metaStop').textContent==='关闭','批量补全资料超时',240)
+ assert(testSong.genre==='Alternative'&&testSong.date==='2026.04.17'&&testSong.art.startsWith('data:image/jpeg;base64,'),'批量补缺错误')
+ assert(extra.genre==='Alternative'&&extra.art===testSong.art,'未优先采用同版本歌曲风格')
+ assert(!project.tracks[1].date&&project.tracks[1].art===savedArt,'错误版本覆盖了本地资料')
+ await until(()=>clip&&$('date').value==='2026.04.17','预览未更新')
+ await new Promise(r=>setTimeout(r,200))
+ await api('qaScreen','catalogbatch')
+ $('metaStop').click()
+ await api('qaSave',project)
+ await replace(await api('qaOpen'),true)
+ assert(current().art===testSong.art&&current().genre==='Alternative'&&current().date==='2026.04.17','离线重开未保留资料')
+ await replace(beforeCatalog,true)
+ console.log('Checked metadata versions, selective replacement, batch fill, cover and offline reopen')
  const dragWave=async(id,delta)=>{
   const s=current(),r=$('wave').getBoundingClientRect()
   const box=$(id).getBoundingClientRect()

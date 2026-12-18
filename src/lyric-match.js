@@ -57,6 +57,6 @@ const LyricMatch=(()=>{
    if(i+1<targets.length&&delay)await new Promise(resolve=>setTimeout(resolve,delay))
   }
  }
- return {providers,parse,choose,run}
+ return {providers,parse,choose,run,plausible,norm}
 })()
 if(typeof module!=='undefined')module.exports=LyricMatch

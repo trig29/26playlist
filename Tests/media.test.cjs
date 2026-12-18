@@ -77,3 +77,28 @@ test('无标签时从常见文件名推断歌名与音乐家，标签优先',asy
  const tagged=await media.inspect(file)
  assert.deepEqual([tagged.title,tagged.artist,tagged.album],['曲目','演奏者','唱片'])
 })
+test('兼容不同容器的发行时间和风格别名，忽略空白流标签',()=>{
+ const tags=media.metadata({format:{tags:{RELEASE_DATE:'2020-07-01T00:00:00Z',STYLE:'City Pop',ALBUMARTIST:'歌手'}}},{tags:{STYLE:' '}})
+ assert.deepEqual([tags.date,tags.genre,tags.artist],['2020-07-01','City Pop','歌手'])
+ const wma=media.metadata({format:{tags:{'WM/Year':'1998','WM/Genre':'Jazz'}}})
+ assert.deepEqual([wma.date,wma.genre],['1998','Jazz'])
+})
+test('FLAC 非标准标签、同名封面与旧工程重读',async()=>{
+ const file=path.join(dir,'别名.flac')
+ ff('-i',media.resolve('demo:0'),'-t','16','-metadata','ORIGINALDATE=2021-02-03','-metadata','STYLE=Chillwave',file)
+ ff('-f','lavfi','-i','color=0x15542a:s=280x280','-frames:v','1',path.join(dir,'别名.png'))
+ const s=await media.inspect(file)
+ assert.deepEqual([s.date,s.genre],['2021-02-03','Chillwave'])
+ assert.match(s.art,/^data:image\/jpeg;base64,/)
+ assert.equal((await media.localDetails(file)).art,s.art)
+ assert.equal((await media.localDetails(file,false)).art,'')
+})
+test('多图音频优先正面封面，不选第一张背面',async()=>{
+ const file=path.join(dir,'多图.mp3')
+ const a=path.join(dir,'red.jpg'),b=path.join(dir,'green.jpg')
+ for(const [p,c] of [[a,'red'],[b,'green']])ff('-f','lavfi','-i','color='+c+':s=240x240','-frames:v','1',p)
+ ff('-i',media.resolve('demo:0'),'-i',a,'-i',b,'-t','16','-map','0:a','-map','1:v','-map','2:v','-c:v','copy','-disposition:v','attached_pic',
+  '-metadata:s:v:0','comment=Cover (back)','-metadata:s:v:1','comment=Cover (front)',file)
+ const s=await media.inspect(file)
+ assert.equal(s.art===await media.cover(b),true)
+})
