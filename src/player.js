@@ -258,17 +258,11 @@ function makeWordmark(g,layout,project){
  const owner=project.introName?.trim()||project.author.trim()
  const name=Layout.fit(g,owner?owner+' 的':'我的',1490,500,Layout.sizes(68,20))
  function mark(g,amount=0,center=540,opacity=1){
-  const scale=1+(zoom-1)*amount
-  const x=104+(960-width*zoom/2-104)*amount
-  const y=88+(center-88)*amount
+  const {x,y,scale}=Motion.logo(amount,width,zoom,center)
   g.save();g.globalAlpha=opacity;g.translate(x,y);g.scale(scale,scale)
   ;[18,36,48,29,14].forEach((h,i)=>line(g,4+i*14,-h/2,4+i*14,h/2,ink,8))
   if(header)paintRun(g,header,89,-header.height/2,ink)
   g.restore()
- }
- function motion(f){
-  const x=clamp(f,0,1)
-  return x*x*x*(10+x*(-15+6*x))
  }
  function opening(g,t){
   const holdEnd=1.6+Timeline.hold
@@ -278,11 +272,11 @@ function makeWordmark(g,layout,project){
    paintRun(g,name,960-name.widths[0]/2,437-name.height/2+16*(1-appear)-9*leave,ink)
    g.restore()
   }
-  const title=ease((t-.89)/.71),move=motion((t-holdEnd-.37)/(Timeline.intro-holdEnd-.37))
+  const title=ease((t-.89)/.71),move=Motion.travel((t-holdEnd-.37)/(Timeline.intro-holdEnd-.37))
   mark(g,1-move,604+22*(1-title),title)
  }
  function closing(g,t){
-  mark(g,motion((t-.16)/(Timeline.outro-Timeline.hold-.16)))
+  mark(g,Motion.travel((t-.16)/(Timeline.outro-Timeline.hold-.16)))
  }
  return {mark,opening,closing}
 }
@@ -531,9 +525,9 @@ function scene(s,project,art,audio,idx,total,part={head:0,tail:0}){
  let movingCover,fadeLayer
  function transition(t,previous){
   if(!previous||t>=sleeveTime)return {pose,accent,blend:1}
-  const u=ease(t/sleeveTime),tint=ease(t/.6)
+  const tint=ease(t/.6)
   return {
-   pose:{side:previous.pose.side+(pose.side-previous.pose.side)*u,y:previous.pose.y+(pose.y-previous.pose.y)*u},
+   pose:Motion.sleeve(previous.pose,pose,t/sleeveTime),
    accent:hex(mix(rgb(previous.accent),rgb(accent),tint)),
    blend:ease((t-.09)/.38)
   }

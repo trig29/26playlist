@@ -709,7 +709,16 @@ function checkHandoff(assert,screen,prior,endFrame){
  }
  const mid=active.endpoint(prior,sleeveTime/2)
  const target=active.endpoint(prior)
- assert(mid.pose.side===(target.pose.side+prior.pose.side)/2&&mid.pose.y===(target.pose.y+prior.pose.y)/2,'封面位置不连续')
+ const settled=active.endpoint(prior,sleeveTime)
+ for(const k of ['side','y']){
+  const start=prior.pose[k],end=target.pose[k],delta=end-start
+  assert(settled.pose[k]===end,'封面未到位')
+  if(!delta)assert(mid.pose[k]===start,'同尺寸封面不应移动')
+  else{
+   const fraction=(mid.pose[k]-start)/delta
+   assert(fraction>.6&&fraction<.9,'封面中段没有提前减速')
+  }
+ }
  assert(mid.elapsed===prior.elapsed+sleeveTime/2&&target.elapsed===prior.elapsed+current().duration,'黑胶时钟重置')
  if(prior.accent!==target.accent)assert(mid.accent!==prior.accent&&mid.accent!==target.accent,'黑胶标签未渐变')
  active.draw(screen,.3,true,prior)

@@ -35,8 +35,21 @@ const CoverWall=(()=>{
    }
   }
  }
+ // Integrate smooth changes of speed, anchoring the original framing at
+ // 3.1 s. Multiplying position by a changing speed would reverse some rows.
+ function distance(t){
+  const start=.35,slow=1.65,normal=2.95
+  if(t>=normal)return t-3.1
+  const integral=x=>x*x*x*(1-x/2)
+  const settle=normal-slow,brake=slow-start
+  const atSlow=normal-3.1-settle*(.55+1)/2
+  if(t>=slow)return atSlow+.55*(t-slow)+.45*settle*integral((t-slow)/settle)
+  const atStart=atSlow-brake*(2.7+.55)/2
+  const x=Math.max(0,(t-start)/brake)
+  return atStart+2.7*(t-start)-(2.7-.55)*brake*integral(x)
+ }
  function visit(layout,count,t,draw){
-  const {pitch,rows}=layout,dt=t-3.1
+  const {pitch,rows}=layout,dt=distance(t)
   const right=960*cos-540*sin,bottom=540*cos-960*sin
   for(const row of rows){
    const y=row.y-32*dt
@@ -100,6 +113,6 @@ const CoverWall=(()=>{
   }
   return {draw}
  }
- return {grid,visit,prepare}
+ return {grid,visit,prepare,distance}
 })()
 if(typeof module!=='undefined')module.exports=CoverWall
