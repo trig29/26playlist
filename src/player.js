@@ -155,7 +155,7 @@ function pcmView(pcm){
  return {data,rate:48000,loop:false}
 }
 const deck={x:412,y:960,skip:137,left:930,right:1702}
-function controlsLayer(g,accent){
+function controlsLayer(g){
  for(const d of [-1,1]){
   g.save();g.translate(deck.x+d*deck.skip,deck.y);g.scale(d,1)
   g.lineWidth=4;g.lineJoin='round';g.strokeStyle='#fffaf3';g.beginPath();g.moveTo(-17,-20);g.lineTo(13,0);g.lineTo(-17,20);g.closePath();g.stroke();line(g,21,-20,21,20,'#fffaf3',4);g.restore()
@@ -165,11 +165,11 @@ function controlsLayer(g,accent){
  for(let i=61;i>33;i-=3){
   g.beginPath();g.arc(0,0,i,0,TAU);g.strokeStyle=i===61?'#ffffff72':'#ffffff27';g.lineWidth=i===61?1.7:1;g.stroke()
  }
- circle(g,0,0,35,'#050a12');circle(g,0,0,34,accent)
+ circle(g,0,0,35,'#050a12')
  g.restore()
 }
 let shine
-function turntable(g,t,playing){
+function turntable(g,t,playing,accent){
  if(!shine){
   shine=canvas(128,128)
   const k=shine.getContext('2d'),grad=k.createConicGradient(0,64,64)
@@ -181,6 +181,7 @@ function turntable(g,t,playing){
   k.fillStyle=grad;k.beginPath();k.arc(64,64,60,0,TAU);k.arc(64,64,35,0,TAU,true);k.fill('evenodd')
  }
  g.save();g.translate(deck.x,deck.y)
+ circle(g,0,0,34,accent)
  g.save();g.rotate(t*.35-.7);g.drawImage(shine,-64,-64);g.restore()
  if(playing){for(const x of [-9,9])line(g,x,-13,x,13,'#13212c',8)}
  else{g.fillStyle='#13212c';g.beginPath();g.moveTo(-10,-16);g.lineTo(16,0);g.lineTo(-10,16);g.fill()}
@@ -211,9 +212,14 @@ function paintRun(g,run,x,top,color,numeric=false){
   g.restore()
  }
 }
-function coverLayer(art,hasLyrics){
- const side=hasLyrics?520:616,x=412-side/2,y=hasLyrics?172:198
- const layer=canvas(1920,1080),g=layer.getContext('2d')
+// A single moving sleeve keeps the rim and both shadows in register.
+const sleeveTime=.72
+function sleevePose(lyrics){
+ return lyrics?{side:520,y:172}:{side:616,y:198}
+}
+function coverLayer(art,{side,y},old=null,blend=1,layer=canvas(1920,1080)){
+ const x=deck.x-side/2,g=layer.getContext('2d')
+ g.clearRect(0,0,layer.width,layer.height)
  const shade=g.createLinearGradient(0,0,0,1080)
  shade.addColorStop(0,'#050d1844');shade.addColorStop(.35,'#050d180f');shade.addColorStop(1,'#07132491')
  g.fillStyle=shade;g.fillRect(0,0,1920,1080)
@@ -223,7 +229,13 @@ function coverLayer(art,hasLyrics){
  for(const [blur,dy,color] of [[65,22,'#020b1660'],[12,5,'#030b194f']]){
   g.shadowBlur=blur;g.shadowOffsetY=dy;g.shadowColor=color;g.fill()
  }
- g.shadowColor='transparent';g.clip();g.drawImage(art,x,y,side,side)
+ g.shadowColor='transparent';g.clip()
+ if(old&&blend<1){
+  g.drawImage(old,x,y,side,side)
+  g.globalAlpha=blend
+ }
+ g.drawImage(art,x,y,side,side)
+ g.globalAlpha=1
  const edge=g.createLinearGradient(0,y,0,y+side)
  edge.addColorStop(0,'#ffffff55');edge.addColorStop(1,'#ffffff0a')
  g.strokeStyle=edge;g.lineWidth=2.4;g.stroke();g.restore()
@@ -239,7 +251,7 @@ function frameLayer(s,layout,palette,idx,total){
  text(g,'/',slash-5,88,28,'#ffffff80')
  const currentWidth=digits(g,pad(idx+1),slash-32,88,38,palette[3],600,true)
  if(by)paintRun(g,by,slash-96-currentWidth-Math.max(...by.widths),88-by.height/2,'#ffffffbd')
- controlsLayer(g,palette[4])
+ controlsLayer(g)
  digits(g,clock(s.duration),1816,960,32,'#ffffffd4',500,true)
  return layer
 }
@@ -282,7 +294,7 @@ function prepareLyrics(g,track,issues){
   const sub=second?fit(second,false):null
   return {main,sub}
  })
- function draw(g,t,playing,out){
+ function draw(g,t,playing,out,enter=.2){
   const now=Math.round(t*1000)
   // Start lifting the outgoing line slightly before the timestamp.
   let i=Lyrics.at(cues,now)
@@ -292,7 +304,7 @@ function prepareLyrics(g,track,issues){
   const lead=i>0?Math.min(130,(cues[i].ms-cues[i-1].ms)*.35):0
   const tail=Math.min(150,((cues[i+1]?.ms??Infinity)-cues[i].ms)*.42)
   const progress=playing&&cues[i].ms>0?ease((now-cues[i].ms+lead)/(lead+tail)):1
-  const opacity=playing?out*ease((t-.2)/.44):1
+  const opacity=playing?out*ease((t-enter)/.44):1
   g.save()
   g.globalAlpha=opacity*(prior&&current?1:current?progress:prior?1-progress:0)
   if(g.globalAlpha>0){
@@ -391,26 +403,54 @@ function scene(s,project,art,audio,idx,total){
  const pages=pagesFor(temp,s.note,s.duration),palette=sampleCover(art),accent=palette[4]
  const skin={palette,seed:chars(s.id).reduce((a,x)=>a+x.charCodeAt(0),0)%100}
  const {layout,lyrics}=preflight(s,project,total)
- const cover=coverLayer(art,!!lyrics),layer=frameLayer(s,layout,palette,idx,total),info=infoLayer(layout,pages,palette[3])
+ const pose=sleevePose(lyrics)
+ const cover=coverLayer(art,pose),layer=frameLayer(s,layout,palette,idx,total),info=infoLayer(layout,pages,palette[3])
  const spectrum=audio?makeSpectrum(audio):null
- function base(g,t){
-  background({bg},t,skin);g.drawImage(small,0,0,1920,1080);grain(g,grainStrength);g.drawImage(cover,0,0)
+ let movingCover
+ function transition(t,previous){
+  if(!previous||t>=sleeveTime)return {pose,accent,blend:1}
+  const u=ease(t/sleeveTime),tint=ease(t/.6)
+  return {
+   pose:{side:previous.pose.side+(pose.side-previous.pose.side)*u,y:previous.pose.y+(pose.y-previous.pose.y)*u},
+   accent:hex(mix(rgb(previous.accent),rgb(accent),tint)),
+   blend:ease((t-.09)/.38)
+  }
  }
- // Keep only the outgoing artwork and gradient, never the old track's PCM.
- function endpoint(){
-  const end=canvas(1920,1080)
-  base(end.getContext('2d'),s.duration)
-  return end
+ function backdrop(t,previous){
+  background({bg},t,skin)
+  if(previous&&t<.6){
+   bg.save();bg.globalAlpha=1-ease(t/.6);bg.drawImage(previous.bg,0,0);bg.restore()
+  }
+ }
+ // Own only a small backdrop, one unframed image and scalar motion state.
+ // A manual skip can interrupt an earlier dissolve at any point.
+ function endpoint(previous=null,t=s.duration){
+  const state=transition(t,previous)
+  backdrop(t,previous)
+  const snapshot=canvas(192,108)
+  snapshot.getContext('2d').drawImage(small,0,0)
+  let image=art
+  if(state.blend<1){
+   image=canvas(art.width,art.height)
+   const ctx=image.getContext('2d')
+   ctx.drawImage(previous.art,0,0,image.width,image.height)
+   ctx.globalAlpha=state.blend;ctx.drawImage(art,0,0)
+  }
+  return {bg:snapshot,art:image,pose:state.pose,accent:state.accent,elapsed:(previous?.elapsed||0)+t}
  }
  function draw(c,t,playing,previous=null){
   const g=c.getContext('2d',{alpha:false}),f=clamp(t/s.duration,0,1)
   g.setTransform(c.width/1920,0,0,c.height/1080,0,0)
-  base(g,t)
-  if(playing&&t<.4){
-   g.globalAlpha=1-ease(t/.4)
-   if(previous)g.drawImage(previous,0,0)
-   else{g.fillStyle=palette[0];g.fillRect(0,0,1920,1080)}
-   g.globalAlpha=1
+  const from=playing?previous:null,state=transition(t,from)
+  backdrop(t,from)
+  g.drawImage(small,0,0,1920,1080);grain(g,grainStrength)
+  if(from&&t<sleeveTime){
+   movingCover??=canvas(1920,1080)
+   g.drawImage(coverLayer(art,state.pose,from.art,state.blend,movingCover),0,0)
+  }else g.drawImage(cover,0,0)
+  if(playing&&!from&&t<.4){
+   g.save();g.globalAlpha=1-ease(t/.4)
+   g.fillStyle=palette[0];g.fillRect(0,0,1920,1080);g.restore()
   }
   g.drawImage(layer,0,0)
   let i=pages.findIndex(p=>p.end>t);if(i<0)i=pages.length-1
@@ -432,17 +472,18 @@ function scene(s,project,art,audio,idx,total){
   }
   reviewFrame(g,pages,i,t,playing,accent,out)
   g.restore()
-  lyrics?.draw(g,t,playing,out)
-  turntable(g,t,playing)
+  // When the large sleeve rises, reveal lyrics only once the first row clears it.
+  lyrics?.draw(g,t,playing,out,from?.pose.side>pose.side ? .54 : .2)
+  turntable(g,(previous?.elapsed||0)+t,playing,state.accent)
   digits(g,clock(t),816,960,32,'#fffdf8')
   const head=deck.left+(deck.right-deck.left)*f
   line(g,deck.left,960,deck.right,960,'#ffffff48',5)
   if(f>0){
    const progress=g.createLinearGradient(deck.left,0,head,0)
-   progress.addColorStop(0,accent);progress.addColorStop(.78,accent);progress.addColorStop(1,'#fffdf4')
+   progress.addColorStop(0,state.accent);progress.addColorStop(.78,state.accent);progress.addColorStop(1,'#fffdf4')
    line(g,deck.left,960,head,960,progress,5)
   }
-  circle(g,head,960,13,accent+'40');circle(g,head,960,6,'#fffdf4')
+  circle(g,head,960,13,state.accent+'40');circle(g,head,960,6,'#fffdf4')
   return i
  }
  return {draw,pages,endpoint,lyrics,layout,palette}

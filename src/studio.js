@@ -239,9 +239,9 @@ function advance(){
   const ready=upcoming;upcoming=null
   if(loop){
    node.disconnect();node=ready.node;node.onended=advance;anchor=ready.when
-   previous=active.endpoint();position=readTime();paint();prefetch()
-  }else select(s.id,true,0,active.endpoint(),ready).catch(report)
- }else if(loop){position=0;play().catch(report)}
+   previous=active.endpoint(previous);position=readTime();paint();prefetch()
+  }else select(s.id,true,0,active.endpoint(previous),ready).catch(report)
+ }else if(loop){previous=active.endpoint(previous);position=0;play().catch(report)}
  else next(1,true)
 }
 function stop(){
@@ -270,7 +270,7 @@ function next(delta,auto=false){
  const list=included(),i=list.indexOf(current())
  if(!list.length||auto&&i===list.length-1){position=current().duration;stop();paint();return}
  const dest=list[(i+delta+list.length)%list.length]
- select(dest.id,auto||playing,0,playing?active.endpoint():null)
+ select(dest.id,auto||playing,0,playing?active.endpoint(previous,auto?current().duration:position):null)
 }
 function trim(at,d){
  const s=current();if(!s)return
@@ -516,7 +516,7 @@ async function exportVideo(single=false){
      $('jobDesc').textContent=(i+1)+' / '+list.length+'  ·  '+s.title+'  ·  '+Math.floor(progress.value*100)+'%'
     }
    }
-   outgoing=screen.endpoint()
+   outgoing=screen.endpoint(outgoing)
    await api('end')
    if(qa)console.log('clip',i,s.title,screen.pages.length,frameCount)
   }
@@ -593,6 +593,26 @@ async function checkLayout(assert,screen){
  console.log('Checked color, text bounds, seek and control geometry')
 }
 
+function checkHandoff(assert,screen,prior,endFrame){
+ const pixels=()=>screen.getContext('2d').getImageData(64,144,696,900).data
+ active.draw(screen,0,true,prior)
+ const start=pixels()
+ let worst=0
+ for(let i=0;i<start.length;i++)worst=Math.max(worst,Math.abs(start[i]-endFrame[i]))
+ assert(worst<=2,'封面或黑胶在切歌时跳变 '+worst)
+ const mid=active.endpoint(prior,sleeveTime/2)
+ const target=active.endpoint(prior)
+ assert(mid.pose.side===(target.pose.side+prior.pose.side)/2&&mid.pose.y===(target.pose.y+prior.pose.y)/2,'封面位置不连续')
+ assert(mid.elapsed===prior.elapsed+sleeveTime/2&&target.elapsed===prior.elapsed+current().duration,'黑胶时钟重置')
+ if(prior.accent!==target.accent)assert(mid.accent!==prior.accent&&mid.accent!==target.accent,'黑胶标签未渐变')
+ active.draw(screen,.3,true,prior)
+ const sample=pixels()
+ active.draw(screen,1,true,prior)
+ active.draw(screen,.3,true,prior)
+ assert(pixels().every((v,i)=>v===sample[i]),'重复定位转场画面不一致')
+ console.log('Checked handoff',prior.pose.side,target.pose.side,target.elapsed,worst)
+}
+
 async function checkStudio(){
  const assert=(b,m)=>{if(!b)throw Error(m)}
  const png=async(name,c)=>api('qaImage',name,await bytes(c))
@@ -602,8 +622,13 @@ async function checkStudio(){
  if(args.get('grain')==='1')return trialGrain()
  const first=current().id
  const screen=canvas(1920,1080)
+ let prior=null,endFrame
  for(const [i,s] of project.tracks.entries()){
   await select(s.id)
+  if(prior)checkHandoff(assert,screen,prior,endFrame)
+  active.draw(screen,s.duration,true,prior)
+  endFrame=screen.getContext('2d').getImageData(64,144,696,900).data
+  prior=active.endpoint(prior)
   active.draw(screen,[3.5,4,8,5][i],true)
   await png('track'+i,screen)
   console.log('layout',i,active.pages.length,active.layout.title?.size,active.layout.meta.rows[0]?.map(x=>x.run.size),active.palette)
