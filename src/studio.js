@@ -771,7 +771,7 @@ async function checkStudio(){
   }
   throw Error(msg)
  }
- assert($('summary').textContent.includes('1:35')&&$('bodyStart').value==='0:06.0','片头片尾时长或正片起点错误')
+ assert($('summary').textContent.includes('1:36')&&$('bodyStart').value==='0:06.0','片头片尾时长或正片起点错误')
  assert(clip.audio.data[0].length===26*48000&&active.lyrics.cues[1].ms===900,'片头偏移未应用')
  $('introName').value='河畔';$('introName').dispatchEvent(new Event('input'))
  await previewEdge(true)
@@ -797,7 +797,7 @@ async function checkStudio(){
  assert(current().start===6.5&&$('start').value==='0:06.5','片头与正片起点未联动')
  trim(0,20)
  await previewEdge(false)
- assert(playing&&position>=22&&clip.audio.data[0].length===29*48000,'片尾试听时长异常')
+ assert(playing&&position>=22&&clip.audio.data[0].length===30*48000,'片尾试听时长异常')
  seek(24.9)
  await until(()=>readTime()>25.2,'片尾时钟中断')
  pause();seek(27);await png('closing',$('player'))

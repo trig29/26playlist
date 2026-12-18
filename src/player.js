@@ -276,7 +276,7 @@ function makeWordmark(g,layout,project){
   mark(g,1-move,604+22*(1-title),title)
  }
  function closing(g,t){
-  mark(g,Motion.travel((t-.16)/(Timeline.outro-Timeline.hold-.16)))
+  mark(g,Motion.travel(Timeline.returnProgress(t)))
  }
  return {mark,opening,closing}
 }

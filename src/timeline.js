@@ -2,7 +2,12 @@
 // Track start is the first audible sample. Body time zero is the instant
 // the opening logo lands. All playback and rendering use that same origin.
 const Timeline=(()=>{
- const intro=6,outro=4,hold=3
+ const intro=6,hold=3
+ // Stretch the entire return cue by 2×, keeping the final hold independent.
+ const returnDelay=.32,returnDuration=1.68,outro=returnDelay+returnDuration+hold
+ function returnProgress(t){
+  return Math.max(0,Math.min(1,(t-returnDelay)/returnDuration))
+ }
  function span(s,p,list){
   const head=list[0]===s&&p.intro!==false?intro:0
   const tail=list.at(-1)===s&&p.outro!==false?outro:0
@@ -21,6 +26,6 @@ const Timeline=(()=>{
  function total(p,list){
   return list.length?list.reduce((n,s)=>n+s.duration,0)+(p.intro!==false?intro:0)+(p.outro!==false?outro:0):0
  }
- return {intro,outro,hold,span,issue,total}
+ return {intro,outro,hold,returnProgress,span,issue,total}
 })()
 if(typeof module!=='undefined')module.exports=Timeline
