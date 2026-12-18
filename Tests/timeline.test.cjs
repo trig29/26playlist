@@ -38,19 +38,19 @@ test('第一首歌词从正片开始读，跨越片头的句子不会丢失',asy
  assert.equal(data.cues[0].sub,'你在雾气里画了一艘船')
 })
 
-test('播放器和背景同时渐隐，纯黑后版权淡入并完整停留 60 帧',()=>{
+test('播放器和背景同时渐隐，纯黑后版权硬切出现并完整停留 60 帧',()=>{
  const frames=Array.from({length:Timeline.frames(Timeline.outro)},(_,i)=>Timeline.outroFrame(i/30))
  assert.equal(frames.length,150)
- assert.deepEqual(frames[0],{player:1,black:0,credit:0})
+ assert.deepEqual(frames[0],{player:1,black:0,showCredit:false})
  assert(frames[1].player<1&&frames[1].black>0)
  assert(frames[45].player===0&&frames[45].black<1)
- assert(frames[80].credit>0&&frames[80].credit<1)
- assert.equal(frames.filter(f=>f.credit===1).length,60)
+ assert.equal(frames.filter(f=>f.showCredit).length,60)
  for(const [i,f] of frames.entries()){
-  if(f.credit>0)assert(f.black===1&&f.player===0)
+  assert.equal(f.showCredit,i>=90)
+  if(i>=69)assert(f.black===1&&f.player===0)
   if(!i)continue
   const prev=frames[i-1]
-  assert(f.player<=prev.player&&f.black>=prev.black&&f.credit>=prev.credit)
+  assert(f.player<=prev.player&&f.black>=prev.black)
  }
 })
 
@@ -72,6 +72,9 @@ test('每个 0.1 秒均对应 3 帧，连续小数选段不累积误差',async()
   const s=song(0,n/10)
   assert.equal(Timeline.frames(s.duration),3*n)
   assert.equal(Timeline.frames(Timeline.span(s,{},[s]).length),3*(n+110))
+  const creditAt=frame=>Timeline.outroFrame(frame/30-s.duration).showCredit
+  assert.equal(creditAt(3*n+89),false)
+  assert.equal(creditAt(3*n+90),true)
  }
  assert.equal(Timeline.total({},[song(0,19.3),song(0,22.6)]),52.9)
  const s=song(1.2,19.3),part=Timeline.span(s,{},[s])

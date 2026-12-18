@@ -278,11 +278,11 @@ function makeWordmark(g,layout,project){
  }
  return {mark,opening}
 }
-function endCard(g,credit,{black,credit:opacity}){
+function endCard(g,credit,{black,showCredit}){
  g.save()
  g.globalAlpha=black;g.fillStyle='#000';g.fillRect(0,0,1920,1080)
- if(opacity>0){
-  g.globalAlpha=opacity;g.fillStyle='#eeeae3'
+ if(showCredit){
+  g.globalAlpha=1;g.fillStyle='#eeeae3'
   g.font='36px Georgia, "Songti SC", serif'
   g.letterSpacing='1px';g.textAlign='right';g.textBaseline='alphabetic'
   g.fillText(credit,1816,992,1712)

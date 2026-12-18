@@ -1075,10 +1075,18 @@ async function checkStudio(){
  await until(()=>readTime()>25.2,'片尾时钟中断')
  pause()
  const preview=$('player')
+ // Read a copy so repeated checks do not switch the player's rendering backend.
+ const probe=canvas(1920,1080).getContext('2d',{willReadFrequently:true})
+ function previewPixels(){
+  probe.drawImage(preview,0,0)
+  return probe.getImageData(0,0,1920,1080).data
+ }
  seek(26);await png('closingfade',preview)
+ seek(28-1/30)
+ const beforeCredit=previewPixels()
+ assert(beforeCredit.every((v,i)=>i%4===3||v===0),'版权切入前一帧应为纯黑')
  seek(28);await png('closing',preview)
- const card=preview.toDataURL()
- const pixels=preview.getContext('2d').getImageData(0,0,1920,1080).data
+ const pixels=previewPixels()
  let ink=0
  for(let i=0;i<pixels.length;i+=4){
   if(!(pixels[i]||pixels[i+1]||pixels[i+2]))continue
@@ -1087,8 +1095,9 @@ async function checkStudio(){
   ink++
  }
  assert(ink>500,'片尾版权文字未显示')
- seek(30-1/30);assert(preview.toDataURL()===card,'片尾最后两秒画面未保持静止')
- seek(25.5);seek(28);assert(preview.toDataURL()===card,'重新定位片尾画面不一致')
+ const sameCard=()=>previewPixels().every((v,i)=>v===pixels[i])
+ seek(30-1/30);assert(sameCard(),'片尾最后两秒画面未保持静止')
+ seek(25.5);seek(28);assert(sameCard(),'重新定位片尾画面不一致')
  await select(first)
  $('intro').click();$('outro').click()
  await until(()=>clip&&clip.key===key(current()),'关闭片头后音频范围未恢复')

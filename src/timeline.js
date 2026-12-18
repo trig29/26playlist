@@ -9,7 +9,8 @@ const Timeline=(()=>{
    const x=Math.max(0,Math.min(1,(t-start)/(end-start)))
    return x*x*(3-2*x)
   }
-  return {player:1-fade(0,1.5),black:fade(0,2.3),credit:fade(2.3,cardAt)}
+  // Subtracting a fractional body duration can put the cut a few ulps early.
+  return {player:1-fade(0,1.5),black:fade(0,2.3),showCredit:t>=cardAt-1e-9}
  }
  // One editing step is exactly 3 video frames or 4800 stereo samples.
  const frames=seconds=>Math.round(seconds*10)*3
