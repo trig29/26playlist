@@ -1,0 +1,394 @@
+'use strict'
+const $=id=>document.getElementById(id),api=window.studio.call
+const qa=location.search.startsWith('?verify=1')
+const empty=()=>({version:1,title:new Date().getFullYear()+' 年度歌单',author:'',match:true,tracks:[]})
+let project=empty(),selected='',active=null,clip=null,peaks=null,art=null,loadVersion=0,position=0
+let playing=false,audioCtx,node,anchor=0,loop=false,draftTimer,noticeTimer,prepareTimer,dragId,exporting=false,cancelled=false,dirty=false
+let artVersion=0,dragOffset=0,sourceKey='',resumeOnLoad=false,animationId=0
+const fields={song:'title',artist:'artist',album:'album',date:'date',genre:'genre',note:'note'}
+const current=()=>project.tracks.find(s=>s.id===selected)
+const included=()=>project.tracks.filter(s=>s.enabled)
+const stamp=x=>clock(x)+'.'+Math.floor(x*10+.00001)%10
+const escError=e=>String(e.message||e).replace(/^Error invoking remote method .*?: Error: /,'')
+function notify(msg){
+ clearTimeout(noticeTimer);$('notice').textContent=msg;$('notice').hidden=false
+ noticeTimer=setTimeout(()=>$('notice').hidden=true,4400)
+}
+function report(e){console.error(escError(e));notify(escError(e))}
+function on(id,action){$(id).onclick=()=>Promise.resolve().then(action).catch(report)}
+function changed(){
+ dirty=true;$('saved').textContent='正在保存草稿…'
+ clearTimeout(draftTimer);draftTimer=setTimeout(flush,300)
+}
+async function flush(){
+ clearTimeout(draftTimer)
+ try{await api('saveDraft',project);$('saved').textContent='草稿已保存到本机'}catch(e){$('saved').textContent='草稿未保存';report(e)}
+}
+async function save(copy=false){
+ const file=await api('save',project,copy)
+ if(file){dirty=false;notify('工程已保存 · '+file.split('/').pop())}
+ return !!file
+}
+async function canReplace(){
+ if(!project.tracks.length||!dirty)return true
+ const dlg=$('confirm');dlg.returnValue='cancel';dlg.showModal()
+ const action=await new Promise(ok=>dlg.onclose=()=>ok(dlg.returnValue))
+ return action==='skip'||(action==='save'&&await save())
+}
+async function replace(p,keep=false){
+ if(!p)return
+ if(!keep)await api('detach')
+ project=p;$('title').value=p.title;$('author').value=p.author;$('match').checked=p.match
+ await select(p.tracks[0]?.id||'');dirty=false;await flush()
+}
+function add(parent,tag,className,txt){
+ const el=document.createElement(tag);el.className=className;el.textContent=txt||'';parent.append(el);return el
+}
+function queue(){
+ const listElement=$('queue'),items=included(),sum=items.reduce((a,s)=>a+s.duration,0)
+ $('summary').textContent=items.length+' 首 · '+clock(sum)
+ $('export').disabled=!items.length
+ listElement.replaceChildren()
+ project.tracks.forEach((s,i)=>{
+  const row=add(listElement,'div','track'+(s.id===selected?' picked':'')+(s.enabled?'':' skipped'))
+  row.draggable=true;row.dataset.id=s.id
+  const num=add(row,'span','num',s.enabled?pad(items.indexOf(s)+1):'–')
+  num.title='拖动调整顺序'
+  const image=add(row,'img','');image.alt='';image.draggable=false;image.src=s.art||thumb(s)
+  const desc=add(row,'div','name');add(desc,'b','',s.title||'未命名曲目')
+  add(desc,'span',s.missing?'error':'',s.missing?'文件丢失 · 请定位':(s.artist||'未知音乐家')+'  ·  '+s.duration+'s')
+  const actions=add(row,'div','actions'),enabled=add(actions,'input','')
+  enabled.type='checkbox';enabled.checked=s.enabled;enabled.title='包含在歌单中'
+  enabled.onclick=e=>{e.stopPropagation();s.enabled=enabled.checked;changed();queue();rebuild()}
+  const remove=add(actions,'button','','×');remove.title='从歌单移除'
+  remove.onclick=e=>{e.stopPropagation();removeItem(i)}
+  row.onclick=()=>{if(s.id!==selected)select(s.id)}
+  row.ondblclick=()=>{if(s.id===selected)toggle()}
+  row.ondragstart=e=>{dragId=s.id;e.dataTransfer.setData('text/plain',s.id);e.dataTransfer.effectAllowed='move'}
+  row.ondragend=()=>{dragId='';document.querySelectorAll('.drop').forEach(el=>el.classList.remove('drop'))}
+  row.ondragover=e=>{if(dragId){e.preventDefault();row.classList.add('drop')}}
+  row.ondragleave=()=>row.classList.remove('drop')
+  row.ondrop=e=>{
+   if(!dragId)return
+   e.preventDefault();e.stopPropagation()
+   const from=project.tracks.findIndex(item=>item.id===dragId)
+   if(from>=0)moveTrack(from,i)
+   dragId=''
+  }
+ })
+}
+const thumbnails=new WeakMap()
+function thumb(s){
+ const old=thumbnails.get(s),key=s.title+' / '+s.artist
+ if(old?.key===key)return old.src
+ const small=canvas(96,96);small.getContext('2d').drawImage(fallback(s),0,0,96,96)
+ const src=small.toDataURL('image/jpeg',.88);thumbnails.set(s,{key,src});return src
+}
+function moveTrack(from,to){
+ if(from===to||from<0||to<0||to>=project.tracks.length)return
+ project.tracks.splice(to,0,project.tracks.splice(from,1)[0]);queue();rebuild();changed()
+}
+function removeItem(i){
+ const s=project.tracks[i]
+ if(s.note&&!confirm('从歌单中移除《'+s.title+'》和它的乐评？原音频会保留。'))return
+ project.tracks.splice(i,1)
+ if(s.id===selected)select(project.tracks[Math.min(i,project.tracks.length-1)]?.id||'')
+ else{queue();rebuild()}
+ changed()
+}
+async function importFiles(files){
+ if(!files?.length)return
+ const added=[],failed=[]
+ for(const p of files){
+  try{added.push(await api('inspect',p))}catch(e){failed.push(p.split('/').pop()+' · '+escError(e))}
+ }
+ if(added.length){
+  project.tracks.push(...added);changed();await select(added[0].id)
+  $('queue').scrollTop=$('queue').scrollHeight
+ }
+ if(failed.length)notify(failed.join(' / '))
+}
+function updateTrim(){
+ const s=current();if(!s)return
+ $('start').value=stamp(s.start);$('whole').textContent='全长 '+clock(s.seconds)
+ $('duration').max=Math.min(60,Math.floor(s.seconds));$('duration').value=s.duration
+ $('length').textContent=s.duration+' 秒';$('range').textContent=stamp(s.start)+' – '+stamp(s.start+s.duration)
+ $('seek').max=s.duration
+ const canvas=$('wave'),g=canvas.getContext('2d'),w=canvas.width,h=canvas.height
+ g.clearRect(0,0,w,h)
+ const x=s.start/s.seconds*w,width=s.duration/s.seconds*w
+ g.fillStyle='#25493f';g.fillRect(x,0,width,h)
+ for(let i=0;i<w;i+=4){
+  const a=peaks?peaks[Math.floor(i/w*peaks.length)]*43:0
+  line(g,i,50-a,i,50+a,i>=x&&i<x+width?'#ade5cb':'#516066',2)
+ }
+ for(const k of [x,x+width])line(g,k,0,k,h,'#cdffe4',5)
+}
+function paint(){
+ if(!active)return
+ const page=active.draw($('player'),position,playing)
+ $('seek').value=position
+ const pages=active.pages,p=pages[page]
+ for(const [i,b] of [...$('pagebuttons').children].entries())b.classList.toggle('active',i===page)
+ $('reading').textContent=pages.length>1?'本页 '+Number((p.end-p.start).toFixed(2))+' 秒':'全程显示'
+}
+function rebuild(){
+ const s=current();if(!s||!art)return
+ const songs=included(),i=songs.indexOf(s)
+ active=scene(s,project,art,clip?.audio,i<0?project.tracks.indexOf(s):i,i<0?project.tracks.length:songs.length)
+ const n=chars(s.note).length
+ $('count').textContent=n+' / 380 字 · '+Number((n/s.duration).toFixed(1))+' 字/秒'
+ $('count').classList.toggle('error',n>380)
+ $('pagebuttons').replaceChildren()
+ active.pages.forEach((p,i)=>{
+  const b=add($('pagebuttons'),'button','',String(i+1));b.title='查看第 '+(i+1)+' 页';b.onclick=()=>seek(p.start)
+ })
+ paint()
+}
+function key(s){return [s.id,s.file,s.start,s.duration,project.match].join('/')}
+async function prepare(){
+ const s=current();if(!s||s.missing)return
+ const k=key(s),v=loadVersion
+ sourceKey=k
+ try{
+  const pcm=await api('clip',s,project.match)
+  if(v!==loadVersion||sourceKey!==k||key(s)!==k)return
+  clip={audio:pcmView(pcm),key:k}
+  $('play').disabled=false;rebuild()
+  if(resumeOnLoad){resumeOnLoad=false;await play()}
+ }catch(e){if(v===loadVersion){resumeOnLoad=false;notify('片段读取失败，请重新定位音频。'+escError(e))}}
+}
+async function select(id,autoplay=false,at=0){
+ clearTimeout(prepareTimer);stop();loadVersion++;const v=loadVersion
+ selected=id;clip=active=peaks=art=null;sourceKey='';position=at;resumeOnLoad=autoplay;queue()
+ const s=current()
+ document.querySelector('.movie').hidden=!s;document.querySelector('.empty').hidden=!!s;$('editor').hidden=!s
+ if(!s)return
+ for(const [id,k] of Object.entries(fields))$(id).value=s[k]
+ $('play').disabled=true;$('relink').classList.toggle('error',!!s.missing)
+ $('relink').textContent=s.missing?'重新定位':'替换音频'
+ $('wave').style.opacity='.65';updateTrim()
+ const token=++artVersion,newArt=await artwork(s)
+ if(v!==loadVersion||token!==artVersion)return
+ art=newArt;rebuild()
+ if(s.missing){notify('请点击「重新定位」找回这首歌。');return}
+ api('waveform',s.file).then(values=>{if(v===loadVersion){peaks=values;updateTrim();$('wave').style.opacity='1'}}).catch(e=>{if(v===loadVersion)report(e)})
+ await prepare()
+}
+function readTime(){return playing?clamp(audioCtx.currentTime-anchor,0,current().duration):position}
+function stop(){
+ cancelAnimationFrame(animationId)
+ if(node){node.onended=null;try{node.stop()}catch{}node.disconnect();node=null}
+ playing=false;resumeOnLoad=false
+}
+function pause(){position=readTime();stop();paint()}
+async function play(){
+ const s=current()
+ if(!s||s.missing)return
+ if(!clip||clip.key!==key(s)){resumeOnLoad=true;return}
+ const before=clip
+ audioCtx??=new AudioContext({sampleRate:48000});await audioCtx.resume()
+ if(before!==clip||exporting)return
+ stop()
+ if(position>=s.duration-.001)position=0
+ if(!clip.buffer){
+  clip.buffer=audioCtx.createBuffer(2,clip.audio.data[0].length,48000)
+  clip.audio.data.forEach((d,i)=>clip.buffer.copyToChannel(d,i))
+ }
+ node=audioCtx.createBufferSource();node.buffer=clip.buffer;node.connect(audioCtx.destination)
+ node.onended=()=>{if(loop){position=0;play()}else next(1,true)}
+ anchor=audioCtx.currentTime-position;node.start(0,position);playing=true;animate()
+}
+function toggle(){if(playing)pause();else play().catch(report)}
+function animate(){if(!playing)return;position=readTime();paint();animationId=requestAnimationFrame(animate)}
+function seek(t){position=t;if(playing)play();else paint()}
+function next(delta,auto=false){
+ const list=included(),i=list.indexOf(current())
+ if(!list.length||auto&&i===list.length-1){position=current().duration;stop();paint();return}
+ const dest=list[(i+delta+list.length)%list.length]
+ select(dest.id,auto||playing)
+}
+function trim(at,d){
+ const s=current();if(!s)return
+ const resume=playing||resumeOnLoad
+ stop();resumeOnLoad=resume;clip=null;position=0
+ s.duration=clamp(Math.round(d),15,Math.min(60,Math.floor(s.seconds)))
+ s.start=clamp(Math.round(at*10)/10,0,Math.floor((s.seconds-s.duration)*10)/10)
+ sourceKey='';updateTrim();queue();rebuild();changed()
+ clearTimeout(prepareTimer);prepareTimer=setTimeout(prepare,150)
+}
+function waveTime(event){
+ const r=$('wave').getBoundingClientRect()
+ return (event.clientX-r.left)/r.width*current().seconds
+}
+$('wave').onpointerdown=e=>{
+ const s=current(),t=waveTime(e)
+ dragOffset=t>=s.start&&t<=s.start+s.duration?t-s.start:0
+ $('wave').setPointerCapture(e.pointerId);trim(t-dragOffset,s.duration)
+}
+$('wave').onpointermove=e=>{if($('wave').hasPointerCapture(e.pointerId))trim(waveTime(e)-dragOffset,current().duration)}
+$('duration').oninput=()=>trim(current().start,+$('duration').value)
+$('start').onchange=()=>{
+ const v=$('start').value.trim().replace('：',':').split(':').map(Number)
+ const t=v.length===2?v[0]*60+v[1]:v[0]
+ if(Number.isFinite(t))trim(t,current().duration);else updateTrim()
+}
+$('start').onkeydown=e=>{if(e.key==='Enter')e.target.blur()}
+$('seek').oninput=()=>seek(+$('seek').value)
+$('match').onchange=()=>{project.match=$('match').checked;if(current())trim(current().start,current().duration);changed()}
+for(const k of ['title','author'])$(k).oninput=()=>{project[k]=$(k).value;changed();rebuild()}
+for(const [id,k] of Object.entries(fields))$(id).oninput=()=>{
+ const s=current();s[k]=$(id).value
+ if(!s.art&&['title','artist'].includes(k))art=fallback(s)
+ changed();if(k!=='note')queue()
+ rebuild()
+}
+async function changeArt(file){
+ if(!file||!current())return
+ const s=current(),version=++artVersion
+ s.art=await api('cover',file)
+ const pic=await artwork(s);if(s===current()&&version===artVersion){art=pic;rebuild()}
+ queue();changed()
+}
+on('art',async()=>changeArt((await api('select','art'))[0]))
+on('relink',async()=>{
+ const [file]=await api('select','one');if(!file)return
+ const info=await api('inspect',file),s=current()
+ Object.assign(s,{file,seconds:info.seconds,missing:false});s.duration=Math.min(s.duration,Math.floor(s.seconds))
+ s.start=Math.min(s.start,s.seconds-s.duration);if(!s.art)s.art=info.art
+ changed();await select(s.id)
+})
+on('less',()=>trim(current().start-.1,current().duration))
+on('more',()=>trim(current().start+.1,current().duration))
+on('mark',()=>trim(current().start+readTime(),current().duration))
+on('play',toggle);on('prev',()=>next(-1));on('next',()=>next(1))
+on('loop',()=>{loop=!loop;$('loop').setAttribute('aria-pressed',String(loop))})
+on('previewPart',()=>{loop=false;$('loop').setAttribute('aria-pressed','false');position=current().duration-3;return play()})
+on('new',async()=>{if(await canReplace())await replace(empty())})
+on('example',async()=>{if(await canReplace())await replace({...empty(),tracks:await api('demos')})})
+on('open',async()=>{if(await canReplace())await replace(await api('open'),true)})
+on('save',()=>save());on('copy',()=>save(true))
+for(const id of ['add','first'])on(id,async()=>importFiles(await api('select','audio')))
+window.ondragover=e=>e.preventDefault()
+window.ondrop=async e=>{
+ e.preventDefault();if(exporting)return
+ const files=Array.from(e.dataTransfer.files,f=>window.studio.file(f)).filter(Boolean)
+ try{
+  const pic=files.find(x=>/\.(jpe?g|png|webp)$/i.test(x))
+  await importFiles(files.filter(x=>x!==pic))
+  if(pic)await changeArt(pic)
+ }catch(e){report(e)}
+}
+window.onkeydown=e=>{
+ if(exporting||document.querySelector('dialog[open]'))return
+ if(e.metaKey){const map={s:e.shiftKey?'copy':'save',o:'open',n:'new',i:'add',e:'export'};if(map[e.key]){e.preventDefault();$(map[e.key]).click()}return}
+ if(e.code==='Space'&&!e.target.matches('input,textarea')&&current()){e.preventDefault();if(!e.repeat)toggle()}
+ if(e.altKey&&['ArrowUp','ArrowDown'].includes(e.key)&&!e.target.matches('input,textarea')){
+  e.preventDefault();const i=project.tracks.indexOf(current());moveTrack(i,i+(e.key==='ArrowUp'?-1:1))
+  $('queue').querySelector('.picked')?.scrollIntoView({block:'nearest'})
+ }
+}
+
+const bytes=async(c,type='image/png')=>(await new Promise((ok,fail)=>c.toBlob(blob=>blob?ok(blob):fail(Error('画面编码失败')),type,.96))).arrayBuffer()
+let busy=false
+async function exportVideo(single=false){
+ if(busy||exporting)return
+ const p=structuredClone(project),list=single?p.tracks.filter(s=>s.id===selected):p.tracks.filter(s=>s.enabled)
+ if(!list.length)throw Error('请先选择至少一首要导出的歌曲')
+ for(const s of list){
+  if(s.missing)throw Error(s.title+' 缺少音频，请重新定位')
+  if(chars(s.note).length>380)throw Error(s.title+' 的乐评超过 380 字，请先删减')
+ }
+ pause();busy=true
+ try{if(!await api('exportStart',single?list[0].title:p.title||'年度歌单'))return}finally{busy=false}
+ exporting=true;cancelled=false
+ const dialog=$('modal'),progress=dialog.querySelector('progress'),total=list.reduce((sum,s)=>sum+s.duration*30,0)
+ $('showFile').hidden=true;$('cancel').textContent='取消导出';$('cancel').disabled=false
+ progress.value=0;progress.hidden=false;$('jobTitle').textContent='正在导出 · 1080p / 30 fps';dialog.showModal()
+ const target=canvas(1920,1080);let frameCount=0
+ const check=()=>{if(cancelled)throw Error('导出已取消')}
+ try{
+  for(const [i,s] of list.entries()){
+   check();$('jobDesc').textContent=(i+1)+' / '+list.length+'  ·  '+s.title+'  ·  读取音频'
+   const pcm=await api('clip',s,p.match),image=await artwork(s)
+   const all=p.tracks.filter(x=>x.enabled),n=all.indexOf(s)
+   const screen=scene(s,p,image,pcmView(pcm),n<0?i:n,n<0?list.length:all.length)
+   check();await api('start',pcm)
+   for(let frame=0;frame<s.duration*30;frame++){
+    check();screen.draw(target,frame/30,true)
+    await api('frame',await bytes(target,'image/jpeg'))
+    frameCount++
+    if(frame%10===0){
+     progress.value=frameCount/total
+     $('jobDesc').textContent=(i+1)+' / '+list.length+'  ·  '+s.title+'  ·  '+Math.floor(progress.value*100)+'%'
+    }
+   }
+   await api('end')
+   if(qa)console.log('clip',i,s.title,screen.pages.length,frameCount)
+  }
+  check();$('jobDesc').textContent='正在合并音轨并核对视频时长…'
+  $('cancel').disabled=true
+  const dest=await api('finish')
+  progress.value=1;$('jobTitle').textContent='导出完成';$('jobDesc').textContent=clock(total/30)+'  ·  '+list.length+' 首\n'+dest
+  $('showFile').hidden=false
+  return dest
+ }catch(e){
+  await api('cancel');$('jobTitle').textContent=cancelled?'导出已取消':'导出失败'
+ $('jobDesc').textContent=cancelled?'临时文件已清理。':escError(e);progress.hidden=true
+  if(qa)throw e
+ }finally{exporting=false;$('cancel').disabled=false;$('cancel').textContent='关闭'}
+}
+on('export',()=>exportVideo(false));on('single',()=>exportVideo(true))
+on('cancel',async()=>{if(!exporting)return $('modal').close();cancelled=true;$('cancel').disabled=true;await api('cancel')})
+$('modal').oncancel=e=>{if(exporting){e.preventDefault();$('cancel').click()}}
+on('showFile',()=>api('reveal'))
+window.studio.closing(()=>notify('请先取消导出或等待导出完成。'))
+window.onbeforeunload=()=>{if(dirty&&!qa)api('saveDraft',project)}
+async function checkStudio(){
+ const assert=(b,m)=>{if(!b)throw Error(m)}
+ const png=async(name,c)=>api('qaImage',name,await bytes(c))
+ console.log('Loaded',project.tracks.length,active?.pages.length)
+ assert(active&&clip,'No audio or scene')
+ const first=current().id
+ $('queue').querySelector('input').click()
+ assert(included().length===2&&$('summary').textContent.includes('2 首'),'勾选后时长未更新')
+ $('queue').querySelector('input').click()
+ moveTrack(0,2)
+ assert(current().id===first&&project.tracks[2].id===first,'排序改变选中曲目')
+ moveTrack(2,0)
+ $('pagebuttons').children[2].click()
+ assert(position===10&&+$('seek').value===10,'乐评页定位失败 '+position)
+ await play()
+ await new Promise(r=>setTimeout(r,400))
+ pause()
+ assert(position>10.1&&position<12,'播放时钟异常 '+position)
+ console.log('Checked playback and pagination',position)
+ seek(0)
+ await png('preview',$('player'))
+ const items=project.tracks
+ items[0].duration=15;items[1].duration=20;items[2].duration=60
+ items[0].start=2.6;items[2].start=1.2
+ ;[items[1],items[2]]=[items[2],items[1]]
+ await api('qaSave',project);await replace(await api('qaOpen'),true)
+ assert(current().start===2.6&&project.tracks[1].duration===60,'工程读写错误')
+ ;[project.tracks[1],project.tracks[2]]=[project.tracks[2],project.tracks[1]]
+ assert(active.pages.at(-1).end===15,'时间错误')
+ console.log('Pages',active.pages.map(x=>[x.start,x.end,x.rows.length]))
+ if(location.search.includes('quick')){await api('qaDone',true);return}
+ const out=await exportVideo()
+ assert(!!out,'缺少输出');console.log('Verified',out)
+ await api('qaDone',true)
+}
+async function boot(){
+ try{
+  const draft=qa?null:await api('draft')
+  await replace(draft||{...empty(),tracks:await api('demos')})
+  dirty=!!draft
+  if(qa)await checkStudio()
+ }catch(e){
+  console.error(e.stack);notify(escError(e))
+  if(qa)await api('qaDone',false)
+ }
+}
+boot()
+

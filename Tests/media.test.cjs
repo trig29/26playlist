@@ -1,0 +1,46 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os')
+const {execFileSync:run}=require('node:child_process')
+const media=require('../src/media.cjs')
+let dir
+test.before(async()=>{dir=await fs.mkdtemp(path.join(os.tmpdir(),'26playlist-media-'))})
+test.after(async()=>fs.rm(dir,{recursive:true,force:true}))
+const ff=(...args)=>run('ffmpeg',['-hide_banner','-loglevel','error','-y',...args])
+for(const ext of ['mp3','flac','m4a','wav']){
+ test('标签、波形、双声道截取 · '+ext,async()=>{
+  const file=path.join(dir,'声 音.'+ext)
+  ff('-i',media.resolve('demo:1'),'-t','21','-metadata','artist=现场乐团','-metadata','title=傍晚','-metadata','album=2026 年现场',file)
+  const s=await media.inspect(file)
+  assert.equal(s.artist,'现场乐团');assert.equal(s.album,'2026 年现场');assert.equal(s.title,'傍晚')
+  assert.equal(s.duration,20);assert(Math.max(...await media.waveform(file))>.9)
+  s.duration=15;s.start=3.2
+  const samples=await media.clip(s,true)
+  assert.equal(samples.length,1440000);assert.equal(samples[0],0);assert(Math.abs(samples.at(-1))<=1)
+  assert(samples.some(v=>Math.abs(v)>5000))
+ })
+}
+test('内嵌封面读取',async()=>{
+ const art=path.join(dir,'art.jpg'),mp3=path.join(dir,'cover.mp3')
+ ff('-f','lavfi','-i','color=0xbe321a:s=480x480','-frames:v','1',art)
+ ff('-i',media.resolve('demo:0'),'-i',art,'-t','17','-map','0:a','-map','1:v','-c:v','copy','-disposition:v','attached_pic',mp3)
+ const s=await media.inspect(mp3)
+ assert.match(s.art,/^data:image\/jpeg;base64,/);assert(s.duration<=17)
+})
+test('时长与边界',async()=>{
+ const s=await media.inspect('demo:0')
+ for(const duration of [14,61,19.3])assert.throws(()=>media.validate({...s,duration}))
+ for(const duration of [15,20,60])media.validate({...s,duration})
+ assert.throws(()=>media.validate({...s,start:43}))
+ assert.throws(()=>media.resolve('https://example.org/test.mp3'))
+ const short=path.join(dir,'short.wav')
+ ff('-i',media.resolve('demo:0'),'-t','10',short)
+ await assert.rejects(media.inspect(short),/15 秒/)
+})
+test('取消导出不覆盖旧成片',async()=>{
+ const out=path.join(dir,'keep.mp4')
+ await fs.writeFile(out,'original')
+ const job=await new media.ExportJob(out).init()
+ await job.start(new Int16Array(15*96000))
+ await job.clean()
+ assert.equal(await fs.readFile(out,'utf8'),'original')
+ await assert.rejects(fs.stat(job.dir))
+})

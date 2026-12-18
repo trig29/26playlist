@@ -1,0 +1,93 @@
+const {app,BrowserWindow,ipcMain,dialog,Menu,shell} = require('electron')
+const path=require('node:path'),sync=require('node:fs')
+const media=require('./media.cjs')
+const qa=!app.isPackaged&&process.argv.includes('--verify')
+app.setName('26playlist')
+if(qa){
+  app.setPath('userData',path.resolve(__dirname,'../.build'))
+  app.commandLine.appendSwitch('autoplay-policy','no-user-gesture-required')
+}
+let win,job,lastMovie,projectFile
+const draft=()=>path.join(app.getPath('userData'),'draft.json')
+const audio=['mp3','flac','m4a','wav','aac','aif','aiff','ogg','opus','caf','alac','wma']
+const projectFilter=[{name:'26playlist 工程',extensions:['26playlist']}]
+async function select(type){
+  const filters=type==='art'?[{name:'封面',extensions:['png','jpg','jpeg','webp']}]:type==='project'?projectFilter:[{name:'音频',extensions:audio}]
+  return (await dialog.showOpenDialog(win,{filters,properties:type==='audio'?['openFile','multiSelections']:['openFile']})).filePaths
+}
+function store(p,data){
+  const tmp=p+'.'+process.pid+'.part'
+  sync.writeFileSync(tmp,JSON.stringify(data));sync.renameSync(tmp,p)
+}
+function readProject(file){
+  const p=JSON.parse(sync.readFileSync(file,'utf8'))
+  if(p.version!==1||!Array.isArray(p.tracks))throw Error('无法识别此版本的工程')
+  if(typeof p.title!=='string'||typeof p.author!=='string'||new Set(p.tracks.map(s=>s.id)).size!==p.tracks.length)throw Error('工程数据不完整')
+  for(const s of p.tracks){
+    if(typeof s.file!=='string'||!Number.isFinite(s.seconds)||s.seconds<15)throw Error('工程内音频信息无效')
+    if(s.relative){
+      const candidate=path.resolve(path.dirname(file),s.relative)
+      if(sync.existsSync(candidate))s.file=candidate
+      delete s.relative
+    }
+    s.missing=!sync.existsSync(media.resolve(s.file))
+    for(const key of ['id','title','album','genre','artist','note','date','art'])if(typeof s[key]!=='string')throw Error('工程内曲目信息无效')
+    if(s.art&&!/^data:image\/(jpeg|svg\+xml);base64,/.test(s.art))throw Error('内嵌封面格式错误')
+    if(s.note.length>10000)throw Error('乐评内容异常')
+    media.validate(s)
+  }
+  return p
+}
+const api={
+  demos:media.demos,inspect:media.inspect,cover:media.cover,waveform:media.waveform,clip:media.clip,select,
+  draft:()=>sync.existsSync(draft())?readProject(draft()):null,
+  saveDraft:p=>{if(!qa)store(draft(),p)},
+  open:async()=>{
+    const [file]=await select('project');if(!file)return
+    const p=readProject(file);projectFile=file;return p
+  },
+  save:async(p,copy)=>{
+    let file=copy?null:projectFile
+    if(!file)file=(await dialog.showSaveDialog(win,{defaultPath:(p.title||'年度歌单').replaceAll('/','-')+'.26playlist',filters:projectFilter})).filePath
+    if(!file)return
+    for(const s of p.tracks)if(path.isAbsolute(s.file))s.relative=path.relative(path.dirname(file),s.file)
+    store(file,p);projectFile=file;return file
+  },
+  detach:()=>{projectFile=null},
+  exportStart:async title=>{
+    if(job)throw Error('已有导出任务')
+    const dest=qa?path.join(app.getPath('userData'),'review.mp4'):(await dialog.showSaveDialog(win,{defaultPath:title.replaceAll('/','-')+'.mp4',filters:[{name:'MP4 视频',extensions:['mp4']}]})).filePath
+    if(!dest)return false
+    job=await new media.ExportJob(dest).init();return true
+  },
+  start:s=>job.start(s),frame:bytes=>job.frame(bytes),end:()=>job.end(),
+  finish:async()=>{lastMovie=await job.finish();job=null;return lastMovie},
+  cancel:async()=>{if(job){await job.clean();job=null}},
+  reveal:()=>{if(lastMovie)shell.showItemInFolder(lastMovie)}
+}
+if(qa){
+  api.qaImage=(name,bytes)=>{if(/^[a-z0-9]+$/.test(name))sync.writeFileSync(path.join(app.getPath('userData'),name+'.png'),Buffer.from(bytes))}
+  api.qaDone=async ok=>{await api.cancel();app.exit(ok?0:1)}
+  api.qaOpen=()=>readProject(path.join(app.getPath('userData'),'test.26playlist'))
+  api.qaSave=p=>store(path.join(app.getPath('userData'),'test.26playlist'),p)
+}
+ipcMain.handle('studio',async (e,key,...args)=>{
+  if(e.sender!==win.webContents||!Object.hasOwn(api,key))throw Error('无法执行该操作')
+  return api[key](...args)
+})
+app.whenReady().then(()=>{
+  win=new BrowserWindow({width:1440,height:945,minWidth:1060,minHeight:720,show:false,backgroundColor:'#111619',title:'26playlist',titleBarStyle:'hiddenInset',webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}})
+  win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+  win.webContents.on('will-navigate',e=>e.preventDefault())
+  if(qa){
+    win.webContents.on('console-message',event=>console.log(event.message))
+    win.webContents.on('render-process-gone',(_,d)=>{console.error(d);app.exit(1)})
+  }
+  win.once('ready-to-show',()=>{if(!qa)win.show()})
+  win.on('close',e=>{
+    if(job){e.preventDefault();win.webContents.send('exporting');return}
+  })
+  Menu.setApplicationMenu(Menu.buildFromTemplate([{role:'appMenu'},{role:'editMenu'},{label:'视图',submenu:[{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{role:'togglefullscreen'}]},{role:'windowMenu'}]))
+  win.loadFile(path.join(__dirname,'index.html'),{query:qa?{verify:'1',...(process.argv.includes('--quick')?{quick:'1'}:{})}:{}})
+})
+app.on('window-all-closed',()=>app.quit())

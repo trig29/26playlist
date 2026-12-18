@@ -1,0 +1,7 @@
+<svg width="960" height="960" viewBox="0 0 320 320" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="harbor26" x2="0" y2="1"><stop stop-color="#42737b"/><stop offset=".52" stop-color="#ebba84"/><stop offset="1" stop-color="#102e41"/></linearGradient>
+<filter id="grain26"><feTurbulence type="fractalNoise" baseFrequency=".66" numOctaves="3" stitchTiles="stitch"/></filter>
+<pattern id="stripes26" width="4" height="5" patternUnits="userSpaceOnUse"><path d="M0 0H4" stroke="#f9d39e" stroke-width="2"/></pattern>
+</defs>
+<g><path fill="#242558" d="M0 0H320V320H0Z"/><circle cx="160" cy="154" r="111" fill="#c6c4f4"/><path d="M0 129L182 202 320 92V320H0Z" fill="#565cb4"/><path d="M0 170L160 215 320 175V320H0Z" fill="#10152f"/><path d="M150 320L201 200 205 199 177 320" fill="#fcf1c6"/><text x="24" y="46" font-family="monospace" font-size="15" letter-spacing="5" fill="#faf8ff">01:17 AM</text></g></svg>
