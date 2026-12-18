@@ -10,6 +10,7 @@
     "test": "node --test Tests/*.test.cjs",
     "verify": "electron . --verify",
     "showcase": "electron . --verify --showcase",
+    "update-app": "node scripts/update-app.cjs",
     "build": "node scripts/build.cjs"
   },
   "devDependencies": { "electron": "45.8.1" }

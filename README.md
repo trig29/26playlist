@@ -123,6 +123,7 @@
 - `npm run showcase` 导出带片头片尾的 96 秒四首样片及工程到 `.build/showcase.mp4` 和 `.build/showcase.26playlist`。两套测试均使用固定的示例 ID，不接触本机草稿。
 - `npm run verify -- --grain` 对相同画面依次测试 0%、1%、2.5% 颗粒，输出 `.build/trial0.mp4` 至 `.build/trial2.mp4`。正式画面默认关闭颗粒。
 - `node scripts/harbor.cjs` 可重新生成第四首示例的 62 秒器乐文件。
+- 日常修改验证并提交后，运行 `npm run update-app`，将 `src/`、`Resources/` 和 `package.json` 同步到当前版本的 `dist/mac-arm64-<版本号>/26playlist.app`，清除这些目录中已删除的文件，重新签名并校验。失败时尝试恢复原应用。脚本保留 Electron、FFmpeg、图标和现有 ZIP，不改版本号或 Git 记录。应用已打开时，保存工程并退出重开即可生效。
 - `npm run build` 打包本机 arm64 应用及 ZIP。打包脚本需要 macOS 的 iconutil、ditto 和 codesign，默认读取 ~/.local/opt/ffmpeg-9.0.2 下的 @seankit 两个原生包。第三方许可及二进制构建来源位于应用的 Contents/Resources 与 app/tools 目录。
 
 本版仍在测试。长片失败后需重新导出，未实现断点续渲。音频含特殊编码时，工具可能无法读全标签，可手动改写。
