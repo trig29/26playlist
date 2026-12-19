@@ -98,6 +98,7 @@ function queue(){
  }
  $('summary').textContent=items.length+' 首 · '+durationClock(sum)
  $('export').disabled=!items.length
+ $('sortTxt').disabled=project.tracks.length<2
  listElement.replaceChildren()
  project.tracks.forEach((s,i)=>{
   const row=add(listElement,'div','track'+(s.id===selected?' picked':'')+(s.enabled?'':' skipped'))
@@ -138,6 +139,67 @@ function moveTrack(from,to){
  if(from===to||from<0||to<0||to>=project.tracks.length)return
  project.tracks.splice(to,0,project.tracks.splice(from,1)[0]);queue();rebuild();changed()
 }
+async function previewOrder(file){
+ if(!file)return
+ if(project.tracks.length<2)return notify('请先向歌单中添加至少两首歌。')
+ const owner=project,text=await PlaylistOrder.read(file)
+ if(project!==owner||exporting||document.querySelector('dialog[open]'))return
+ const tracks=project.tracks.slice()
+ const {order,matches,skipped,moved}=PlaylistOrder.plan(tracks,text)
+ const dialog=$('orderDialog'),rows=$('orderRows'),issues=$('orderIssues')
+ if(playing||resumeOnLoad)pause()
+ $('orderFilename').textContent=file.name
+ $('orderSummary').textContent='匹配 '+matches.length+' 首 · '+moved+' 首将移动 · 跳过 '+skipped.length+' 行'
+ rows.replaceChildren();issues.replaceChildren()
+ if(skipped.length){
+  const details=add(issues,'details','')
+  details.open=!matches.length
+  add(details,'summary','','查看跳过的 '+skipped.length+' 行')
+  for(const item of skipped.slice(0,100)){
+   const row=add(details,'div','orderRow')
+   add(row,'small','','第 '+item.number+' 行')
+   add(row,'span','',item.line)
+   add(row,'small','',item.reason)
+  }
+  if(skipped.length>100)add(details,'p','weak','仅显示前 100 行。')
+ }
+ if(matches.length){
+  const byIndex=new Map(matches.map(m=>[m.index,m]))
+  const head=add(rows,'div','orderRow orderHead')
+  for(const label of ['原位 → 新位','排序后的歌单','匹配依据'])add(head,'small','',label)
+  order.forEach((from,to)=>{
+   const track=tracks[from],match=byIndex.get(from)
+   const row=add(rows,'div','orderRow'+(from!==to?' moved':''))
+   add(row,'span','orderIndex',pad(from+1)+' → '+pad(to+1))
+   const desc=add(row,'div','name')
+   add(desc,'b','',(track.enabled?'':'[未勾选] ')+(track.title||'未命名曲目'))
+   add(desc,'span','',track.artist||'未知音乐家')
+   desc.title=[track.artist,track.title].filter(Boolean).join(' - ')
+   add(row,'small',match?.partial?'partial':'',match?(match.partial?'主艺人 · ':'')+'第 '+match.number+' 行':'保留原位')
+  })
+ }else add(rows,'p','',skipped.length?'没有匹配的歌曲。每行请使用「音乐家 - 歌名」，短横线两侧需留空格。':'TXT 文件中没有歌曲。')
+ $('orderHint').textContent=moved?'未匹配的歌保留原位，勾选状态不变。':matches.length?'当前顺序无需调整。':'请核对文件内容后重试。'
+ $('orderApply').disabled=!moved
+ $('orderApply').onclick=()=>{
+  dialog.close()
+  if(project!==owner||tracks.length!==project.tracks.length||tracks.some((s,i)=>s!==project.tracks[i]))return notify('歌单已变更，请重新选择 TXT。')
+  project.tracks=order.map(i=>tracks[i])
+  previous=null
+  queue();rebuild();changed()
+  $('queue').querySelector('.picked')?.scrollIntoView({block:'nearest'})
+  notify('已按 TXT 排序，移动了 '+moved+' 首歌曲。')
+ }
+ dialog.onclose=()=>{if(!dialog.open){$('orderApply').onclick=null;rows.replaceChildren();issues.replaceChildren()}}
+ dialog.showModal()
+ $('orderPreview').scrollTop=0
+}
+$('sortTxt').onclick=()=>$('orderFile').click()
+$('orderFile').onchange=e=>{
+ const file=e.target.files[0]
+ e.target.value=''
+ previewOrder(file).catch(report)
+}
+$('orderCancel').onclick=()=>$('orderDialog').close()
 function removeItem(i){
  const s=project.tracks[i]
  if(s.note&&!confirm('从歌单中移除《'+s.title+'》和它的乐评？原音频会保留。'))return
@@ -644,7 +706,10 @@ for(const id of ['add','first'])on(id,async()=>importFiles(await api('select','a
 window.ondragover=e=>e.preventDefault()
 window.ondrop=async e=>{
  e.preventDefault();if(exporting||document.querySelector('dialog[open]'))return
- const files=Array.from(e.dataTransfer.files,f=>window.studio.file(f)).filter(Boolean)
+ const dropped=Array.from(e.dataTransfer.files)
+ const lists=dropped.filter(f=>/\.txt$/i.test(f.name))
+ if(lists.length>1)return notify('请一次拖入一份 TXT 排序文件。')
+ const files=dropped.filter(f=>f!==lists[0]).map(f=>window.studio.file(f)).filter(Boolean)
  try{
   const pic=files.find(x=>/\.(jpe?g|png|webp)$/i.test(x))
   const lyrics=files.filter(x=>/[.]lrc$/i.test(x))
@@ -666,6 +731,7 @@ window.ondrop=async e=>{
    if(missed)notify(missed+' 份歌词未匹配到唯一的同名音频，可选中曲目后单独拖入。')
   }
   if(pic)await changeArt(pic)
+  if(lists.length)await previewOrder(lists[0])
  }catch(e){report(e)}
 }
 window.onkeydown=e=>{
@@ -877,6 +943,37 @@ async function checkStudio(){
  }
  assert($('summary').textContent.includes('1:36')&&$('bodyStart').value==='0:06.0','片头片尾时长或正片起点错误')
  assert(clip.audio.data[0].length===26*48000&&active.lyrics.cues[1].ms===900,'片头偏移未应用')
+ const originalOrder=project.tracks.slice()
+ const txtOrder=new File(['折返线 - 凌晨一点\n找不到 - 歌名\n南岸来信 - 末班渡轮'],'演出顺序.txt')
+ const chooseFile=new DataTransfer()
+ chooseFile.items.add(txtOrder)
+ $('orderFile').files=chooseFile.files
+ $('orderFile').dispatchEvent(new Event('change'))
+ await until(()=>$('orderDialog').open,'选择 TXT 未打开排序预览')
+ assert($('orderSummary').textContent.includes('匹配 2 首')&&$('orderRows').children.length===5,'排序预览统计错误')
+ $('orderIssues').querySelector('details').open=true
+ await new Promise(r=>setTimeout(r,100))
+ await api('qaScreen','order')
+ $('orderCancel').click()
+ assert(project.tracks.every((track,i)=>track===originalOrder[i]),'取消排序改动了歌单')
+ const dropFile=new DataTransfer()
+ dropFile.items.add(txtOrder)
+ await window.ondrop(new DragEvent('drop',{dataTransfer:dropFile}))
+ assert($('orderDialog').open&&!$('orderApply').disabled,'拖入 TXT 未生成可用预览')
+ $('orderApply').click()
+ await until(()=>clip?.key===key(current()),'排序后未更新片头音频')
+ assert([2,1,0,3].every((from,i)=>project.tracks[i]===originalOrder[from])&&current().id===first,'排序改变了当前曲目或未匹配项')
+ assert(clip.audio.data[0].length===20*48000,'排序后片头仍在原曲目')
+ await api('qaSave',project)
+ const reordered=await api('qaOpen')
+ assert(reordered.tracks.every((s,i)=>s.id===project.tracks[i].id&&s.note===project.tracks[i].note),'排序后保存工程丢失顺序或乐评')
+ await previewOrder(txtOrder)
+ assert($('orderApply').disabled,'重复导入相同的 TXT 仍然提示移动')
+ $('orderCancel').click()
+ await previewOrder(new File(['南岸来信 - 末班渡轮\n折返线 - 凌晨一点'],'原顺序.txt'))
+ $('orderApply').click()
+ await until(()=>clip?.key===key(current())&&clip.audio.data[0].length===26*48000,'还原顺序后未恢复片头音频')
+ console.log('Checked TXT order preview, cancellation, drop, persistence and intro reassignment')
  const originalLyrics=current().lyrics
  $('lyricSearch').click()
  await until(()=>$('lookupList').children.length===6,'在线歌词候选未载入')

@@ -190,3 +190,19 @@ dialog{width:450px;color:var(--white);background:#1c2427;border:1px solid #45505
 #batchRetry{font-size:12px}
 #metaStatus{min-width:0}
 @media(max-width:1150px){#reviewStrip button{padding-inline:6px}}
+
+/* Local playlist order preview */
+.orderBar{justify-content:space-between;gap:4px}
+.orderBar button{font-size:12px;padding:4px 8px;color:var(--accent)}
+#orderDialog{width:min(640px,92vw)}
+#orderHeading{font-size:18px;white-space:nowrap}
+#orderFilename{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#orderPreview{max-height:54vh;overflow:auto;background:#13191c;border:1px solid var(--line);border-radius:12px}
+#orderPreview p,#orderIssues summary{margin:0;padding:14px 16px}
+#orderIssues summary,.orderRow .partial{color:#f5cb96}
+#orderIssues summary{cursor:pointer}
+.orderRow{display:grid;grid-template-columns:80px minmax(0,1fr) 110px;gap:12px;align-items:center;padding:10px 16px;border-top:1px solid #30383c;overflow-wrap:anywhere}
+.orderRow small,.orderIndex{font-size:12px;color:var(--soft);font-variant-numeric:tabular-nums}
+.orderRow small:last-child{text-align:right}
+.orderHead{position:sticky;top:0;background:#20292d}
+.moved .orderIndex{color:var(--accent)}

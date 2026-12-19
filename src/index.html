@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'">
 <title>26playlist</title>
 <link rel="stylesheet" href="style.css">
-<script defer src="timeline.js"></script><script defer src="lyrics.js"></script><script defer src="spectrum.js"></script><script defer src="layout.js"></script><script defer src="motion.js"></script><script defer src="player.js"></script><script defer src="wall.js"></script><script defer src="lyric-match.js"></script><script defer src="match-state.js"></script><script defer src="batch.js"></script><script defer src="catalog-ui.js"></script><script defer src="studio.js"></script><script defer src="lookup.js"></script>
+<script defer src="timeline.js"></script><script defer src="lyrics.js"></script><script defer src="spectrum.js"></script><script defer src="layout.js"></script><script defer src="motion.js"></script><script defer src="player.js"></script><script defer src="wall.js"></script><script defer src="lyric-match.js"></script><script defer src="match-state.js"></script><script defer src="batch.js"></script><script defer src="catalog-ui.js"></script><script defer src="playlist-order.js"></script><script defer src="studio.js"></script><script defer src="lookup.js"></script>
 </head>
 <body>
 <header>
@@ -30,7 +30,11 @@
    <button id="batchReview">核对结果</button>
   </div>
   <div id="queue"></div>
-  <div class="tip">拖动排序 · 取消勾选可跳过曲目</div>
+  <div class="row orderBar">
+   <button id="sortTxt" title="选择或拖入 TXT，每行填写「音乐家 - 歌名」">TXT 排序</button>
+   <input type="file" id="orderFile" accept=".txt" hidden>
+   <span class="weak">拖动排序 · 取消勾选可跳过</span>
+  </div>
   <div class="row foot"><button id="example">示例工程</button><div class="space"></div><label class="check"><input type="checkbox" id="match">均衡音量</label></div>
  </aside>
  <section class="workspace">
@@ -94,6 +98,15 @@
  </section>
 </main>
 <div id="notice" role="status" hidden></div>
+<dialog id="orderDialog" aria-labelledby="orderHeading">
+ <div class="row"><h2 id="orderHeading">按 TXT 排序</h2><div class="space"></div><span id="orderFilename" class="weak"></span></div>
+ <p id="orderSummary"></p>
+ <div id="orderPreview">
+  <div id="orderIssues"></div>
+  <div id="orderRows"></div>
+ </div>
+ <div class="row batchFoot"><span id="orderHint" class="weak"></span><div class="space"></div><button id="orderCancel">取消</button><button id="orderApply" class="cta">应用排序</button></div>
+</dialog>
 <dialog id="metaDialog" aria-labelledby="metaHeading">
  <div class="row"><h2 id="metaHeading">匹配歌曲资料</h2><span class="provider">风格需手动勾选</span><div class="space"></div><button id="metaClose" aria-label="关闭">×</button></div>
  <form id="metaForm"><label>歌名<input id="metaTitle" maxlength="120" required></label><label>音乐家<input id="metaArtist" maxlength="120"></label><button class="cta">重新搜索</button></form>
