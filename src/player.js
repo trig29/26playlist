@@ -245,15 +245,11 @@ function endCard(g,credit,{black,showCredit}){
  }
  g.restore()
 }
-function frameLayer(layout,total){
+function frameLayer(total){
  const layer=canvas(1920,1080),g=layer.getContext('2d')
- const {by}=layout
  const totalWidth=digits(g,pad(total),1816,88,32,'#ffffffd9',500,true)
  const slash=1816-totalWidth-32
  text(g,'/',slash-5,88,28,'#ffffff80')
- font(g,38,600)
- const currentWidth=g.measureText('0').width*pad(total).length
- if(by)paintRun(g,by,slash-96-currentWidth-Math.max(...by.widths),88-by.height/2,'#ffffffbd')
  controlsLayer(g)
  line(g,deck.left,960,deck.right,960,'#ffffff48',5)
  return {layer,ordinalRight:slash-32}
@@ -493,7 +489,7 @@ function scene(s,project,art,audio,idx,total,part={head:0,tail:0}){
  const wordmark=makeWordmark(temp,layout,project)
  const credit=Layout.copyright(project)
  const pose=sleevePose(lyrics)
- const cover=coverLayer(art,pose),{layer,ordinalRight}=frameLayer(layout,total),info=infoLayers(layout,pages,palette[3])
+ const cover=coverLayer(art,pose),{layer,ordinalRight}=frameLayer(total),info=infoLayers(layout,pages,palette[3])
  function transport(t,playing){
   // The last encoded frame reads e.g. 0:19. Don't flash 0:20 for a single frame.
   const display=playing?Math.min(t,s.duration-1/30):t

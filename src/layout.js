@@ -139,16 +139,14 @@ const Layout=(()=>{
   if(!title)issues.push('歌名')
   if(!artist)issues.push('音乐家')
   const headerSpace=1816-193-128-2*Math.max(2,String(total).length)*24
-  const by=project.author?fit(g,project.author,Math.min(480,headerSpace*.42),500,sizes(26,18),[20,18]):null
-  if(project.author&&!by)issues.push('署名')
-  const header=fit(g,project.title||'年度歌单',headerSpace-(by?Math.max(...by.widths)+45:0),600,sizes(34,22),[23,22,20,18])
+  const header=fit(g,project.title||'年度歌单',headerSpace,600,sizes(34,22),[23,22,20,18])
   if(!header)issues.push('歌单标题')
   const th=title?.height||0,ah=artist?.height||0
   if(th+ah+28>space)issues.push('歌名、音乐家与资料栏组合')
   const free=space-th-ah
   const top=170+Math.min(12,Math.max(0,(free-28)*.25))
   const yArtist=top+th+Math.max(10,Math.min(28,(free-(top-170))*.44))
-  return {issues,meta,title,artist,header,by,top,yArtist,yMeta:500-meta.height}
+  return {issues,meta,title,artist,header,top,yArtist,yMeta:500-meta.height}
  }
  function reviewLines(g,str,width){
   const result=[]

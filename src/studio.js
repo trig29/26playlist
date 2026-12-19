@@ -935,6 +935,9 @@ async function checkLayout(assert,screen){
  const image=fallback(sample)
  const fallbackScene=scene(sample,project,image,null,101,128)
  fallbackScene.draw(screen,5,true)
+ const bodyFrame=screen.toDataURL()
+ scene(sample,{...project,author:'小满',introName:'河畔'},image,null,101,128).draw(screen,5,true)
+ assert(screen.toDataURL()===bodyFrame,'正片画面不应显示署名或片头用户名')
  await api('qaImage','stress',await bytes(screen))
  const pages=fallbackScene.pages
  font(g,40)
