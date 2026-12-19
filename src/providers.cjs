@@ -1,6 +1,7 @@
 'use strict'
 const {inflateSync}=require('node:zlib')
 const Lyrics=require('./lyrics.js')
+const {createNetwork,httpError}=require('./match-network.cjs')
 const LRCLIB=require('./lrclib.cjs')
 const labels={ne:'网易云音乐',qq:'QQ 音乐',kg:'酷狗音乐',lr:'LRCLIB'}
 const text=value=>typeof value==='string'?value.trim().slice(0,240):''
@@ -137,8 +138,8 @@ async function kugou(q,get){
   return candidate('kg',info,await load('lrc'))
  })
 }
-function client(request=fetch,disk){
- const lr=LRCLIB.client(request),cache=new Map(),cooldown=new Map()
+function client(request=fetch,disk,network=createNetwork(),cache=new Map()){
+ const lr=LRCLIB.client(request,network)
  const providers={ne:netease,qq:qqmusic,kg:kugou,lr:async q=>(await lr.search(q)).map(row=>{
   const lyric=row.timed?Lyrics.parse(row.source,'LRCLIB'):null
   return {...row,id:'lr:'+row.id,provider:'lr',zh:lyric?Lyrics.chineseLines(lyric):0,
@@ -166,23 +167,22 @@ function client(request=fetch,disk){
    if(input.cacheOnly)throw Error('本机暂无这首歌的候选。点「重新搜索」联网查询。')
   }
   const task=controller=new AbortController()
-  const signal=AbortSignal.any([task.signal,AbortSignal.timeout(12500)])
   const names=selected==='all'?Object.keys(providers):[selected]
   const all=await Promise.allSettled(names.map(async name=>{
    async function get(base,params){
-    if(cooldown.get(name)>Date.now())throw Error('请求频繁，请稍后重试')
     const url=new URL(base);url.search=new URLSearchParams(params)
-    const res=await request(url,{signal,redirect:'error',headers:{Accept:'application/json'}})
-    if(res.status===429)cooldown.set(name,Date.now()+1000*Math.max(1,Number(res.headers.get('retry-after'))||60))
-    if(!res.ok)throw Error('HTTP '+res.status)
-    const bytes=[]
-    let size=0
-    for await(const chunk of res.body){
-     size+=chunk.length
-     if(size>4*1024*1024)throw Error('返回内容过大')
-     bytes.push(chunk)
-    }
-    return JSON.parse(Buffer.concat(bytes).toString('utf8'))
+    return network(name,task.signal,async signal=>{
+     const res=await request(url,{signal,redirect:'error',headers:{Accept:'application/json'}})
+     if(!res.ok)throw httpError(res)
+     const bytes=[]
+     let size=0
+     for await(const chunk of res.body){
+      size+=chunk.length
+      if(size>4*1024*1024)throw Error('返回内容过大')
+      bytes.push(chunk)
+     }
+     return JSON.parse(Buffer.concat(bytes).toString('utf8'))
+    })
    }
    const rows=await providers[name]({...q,force:!!input.force},get)
    const seen=new Set()

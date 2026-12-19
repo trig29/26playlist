@@ -16,8 +16,22 @@ if(qa){
 }
 const matchCache=require('./match-cache.cjs').createCache(path.join(app.getPath('userData'),qa?'qa-match-cache':'match-cache-v1'))
 const {client,rymURL}=require('./catalog.cjs')
-const catalog=client(qa?require('../Tests/catalog-fixture.cjs'):undefined,matchCache)
-const online=require('./providers.cjs').client(qa?require('../Tests/lookup-fixture.cjs'):undefined,matchCache)
+const network=require('./match-network.cjs').createNetwork()
+const albums=new Map(),lyricResults=new Map()
+// The editor owns its candidate lists. Each batch worker has a separate
+// pair of cancellation controllers and can reuse them for its next song.
+function matcher(){
+  return {
+    catalog:client(qa?require('../Tests/catalog-fixture.cjs'):undefined,matchCache,network,albums),
+    online:require('./providers.cjs').client(qa?require('../Tests/lookup-fixture.cjs'):undefined,matchCache,network,lyricResults)
+  }
+}
+const {catalog,online}=matcher()
+const workers=Array.from({length:require('./match-state.js').parallel},matcher)
+function worker(slot){
+  if(!Number.isInteger(slot)||!workers[slot])throw Error('无效匹配任务')
+  return workers[slot]
+}
 let win,job,lastMovie,projectFile
 const draft=()=>path.join(app.getPath('userData'),'draft.json')
 const projectFilter=[{name:'26playlist 工程',extensions:['26playlist']}]
@@ -81,6 +95,10 @@ const api={
   catalogSearch:catalog.search,
   catalogDetail:catalog.detail,
   catalogCancel:catalog.cancel,
+  batchLyrics:(slot,q)=>worker(slot).online.search(q),
+  batchCatalog:(slot,q)=>worker(slot).catalog.search(q),
+  batchDetail:(slot,id,needArt)=>worker(slot).catalog.detail(id,needArt),
+  batchCancel:()=>{for(const w of workers){w.catalog.cancel();w.online.cancel()}},
   openRYM:(artist,album)=>{
     const url=rymURL(artist,album)
     if(qa)return url

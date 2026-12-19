@@ -48,7 +48,7 @@ function filename(stem,timed){
  const base=clean(stem).replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').replace(/^\.+/,'').trim()||'lyrics'
  return Array.from(base).slice(0,60).join('')+(timed?'.lrc':'.txt')
 }
-function client(request=fetch){
+function client(request=fetch,network){
  const cache=new Map()
  let blockedUntil=0,controller
  function cancel(){controller?.abort();controller=null}
@@ -60,9 +60,9 @@ function client(request=fetch){
   if(response.status===429){
    const wait=Math.min(86400,Math.max(1,Number(response.headers.get('retry-after'))||60))
    blockedUntil=Date.now()+wait*1000
-   throw Error('LRCLIB 请求过多，请在 '+wait+' 秒后再试。')
+   throw Object.assign(Error('LRCLIB 请求过多，请在 '+wait+' 秒后再试。'),{status:429,retryAfter:wait})
   }
-  if(!response.ok)throw Error('LRCLIB 暂时无法查询（HTTP '+response.status+'），请稍后重试。')
+  if(!response.ok)throw Object.assign(Error('LRCLIB 暂时无法查询（HTTP '+response.status+'），请稍后重试。'),{status:response.status})
   const chunks=[]
   let size=0
   for await(const chunk of response.body){
@@ -85,9 +85,10 @@ function client(request=fetch){
   url.searchParams.set('track_name',q.title)
   if(q.artist)url.searchParams.set('artist_name',q.artist)
   const task=controller=new AbortController()
-  const signal=AbortSignal.any([task.signal,AbortSignal.timeout(12000)])
+  const signal=network?task.signal:AbortSignal.any([task.signal,AbortSignal.timeout(15000)])
   try{
-   const data=await lookup(url,signal,input.force)
+   const load=s=>lookup(url,s,input.force)
+   const data=await (network?network('lr',signal,load):load(signal))
    return rank(data,q)
   }catch(err){
    if(task.signal.aborted)throw Error('已取消搜索。')

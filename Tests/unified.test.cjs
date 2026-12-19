@@ -85,8 +85,10 @@ test('一次补齐多个缺项，保留已有数据。无结果只显式重试�
 })
 test('一项失败不阻塞另一项，取消时丢弃当前歌曲的迟到结果',async()=>{
  const a=song(),b=song(),controller=new AbortController()
+ const first=Promise.withResolvers()
  await run([a,b],{...opts,signal:controller.signal,lyrics:async()=>{throw Error('offline')},
-  metadata:async s=>{s.date='2026';if(s.artist===b.artist&&a.date)controller.abort()}})
+  save(){controller.abort();first.resolve()},
+  metadata:async(s,force,keys,slot)=>{if(slot===1)await first.promise;s.date='2026'}})
  assert.equal(a.date,'2026');assert.equal(a.lyricReview.state,'error')
  assert.equal(b.date,'');assert.equal(b.matchReview,undefined)
 })

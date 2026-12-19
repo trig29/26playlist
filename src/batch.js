@@ -15,6 +15,7 @@ function setupBatch(){
  }
  function metadata(s){
   const left=missing(s).filter(k=>k!=='lyrics')
+  if(left.includes('art')&&state(s).artFailed)return (left.includes('date')?'缺日期 · ':'')+(state(s).reason||'封面加载失败')
   return left.length?'缺'+left.map(k=>fields[k]).join('、'):'资料齐全'
  }
  function refresh(){
@@ -107,19 +108,20 @@ function setupBatch(){
    return slot
   })
   let done=0,updated=0
+  $('batchTotal').textContent='已完成 0 / '+tracks.length+' 首'
   try{
    await MatchState.run(tracks,{
     signal,retry,
-    lyrics:(draft,force,s)=>LyricMatch.match(draft,{signal,search:q=>api('searchLyrics',{...q,force}),bodyStart:()=>playable(s).bodyStart}),
-    metadata:(s,force,keys)=>catalogUI.fill(s,signal,force,keys),
+    lyrics:(draft,force,s,slot)=>LyricMatch.match(draft,{signal,search:q=>api('batchLyrics',slot,{...q,force}),bodyStart:()=>playable(s).bodyStart}),
+    metadata:(s,force,keys,slot)=>catalogUI.fill(s,signal,force,keys,slot),
     progress(s,i,keys){
-     $('batchTotal').textContent=(i+1)+' / '+tracks.length+' 首'
      rows[i].detail.textContent='正在匹配'+keys.map(k=>fields[k]).join('、')+'…'
      rows[i].item.scrollIntoView({block:'nearest'})
     },
     save(s,i,filled){
      done++;if(filled.length)updated++
-     bar.value=i+1
+     bar.value=done
+     $('batchTotal').textContent='已完成 '+done+' / '+tracks.length+' 首'
      result(rows[i],s);changed()
     }
    })
@@ -133,8 +135,7 @@ function setupBatch(){
   }
  }
  function cancelSearch(){
-  api('clearSearch').catch(report)
-  api('catalogCancel').catch(report)
+  api('batchCancel').catch(report)
  }
  function close(){
   if(!task){dialog.close();return}

@@ -15,10 +15,10 @@ function setupCatalog(){
   $('metaLoading').hidden=false;$('metaLoading').textContent=msg
   patch={};apply.disabled=true
  }
- function display(parent,key,value){
+ function display(parent,key,value,empty='暂无'){
   if(key==='art'&&value){
    const img=add(parent,'img','');img.src=value;img.alt='专辑封面'
-  }else add(parent,'span',value?'':'weak',value||'暂无')
+  }else add(parent,'span',value?'':'weak',value||empty)
  }
  function compare(row,data){
   const container=$('metaFields')
@@ -36,7 +36,9 @@ function setupCatalog(){
    const label=add(line,'label','check'),check=add(label,'input','')
    check.type='checkbox';check.dataset.key=k
    label.append(labels[k])
-   display(line,k,track[k]);display(line,k,data[k])
+   display(line,k,track[k])
+   const placeholder=k==='art'?(data.artError?'加载失败':data.pending?'待载入':row.provider==='it'?'仅文字':'暂无'):'暂无'
+   display(line,k,data[k],placeholder)
    check.disabled=!data[k]||data[k]===track[k]
    check.checked=k!=='genre'&&!check.disabled&&!track[k].trim()
    if(check.checked)patch[k]=data[k]
@@ -52,10 +54,11 @@ function setupCatalog(){
    const data=row.local?row:await api('catalogDetail',row.id,true,cacheOnly)
    if(v!==selection||!dialog.open)return
    compare(row,data)
-   if(data.pending){
+   if(data.pending||data.artError){
     $('metaLoad').hidden=false
+    $('metaLoad').textContent=data.artError?'重试封面':'载入详情'
     $('metaLoad').onclick=()=>choose(row,button)
-    status('已显示缓存的候选，可以联网载入该版本详情。')
+    status(data.artError?data.artError+'，可稍后重试或选择其他版本。':'已显示缓存的候选，可以联网载入该版本详情。')
    }else if(!keys.some(k=>data[k]))status('该版本暂无可用资料，请换一个版本。')
   }catch(e){if(v===selection)pending(escError(e))}
  }
@@ -113,7 +116,7 @@ function setupCatalog(){
   await select(s.id,false,position)
   notify('已更新歌曲资料，原音频文件保持不变。')
  })
- async function fill(s,signal,force,requested){
+ async function fill(s,signal,force,requested,slot){
   const out={},sources=new Set()
   const todo=()=>missing(s).filter(k=>requested.includes(k)&&!out[k])
   function take(data,source){
@@ -124,11 +127,12 @@ function setupCatalog(){
    }
   }
   take(await local(s),'本地')
-  let reason=''
+  let reason='',artError=''
   if(!signal.aborted&&todo().length){
    if(!s.title.trim())reason='请补充歌名'
    else try{
-    const {rows}=await api('catalogSearch',{...query(s),force})
+    const {rows,failed}=await api('batchCatalog',slot,{...query(s),force})
+    if(failed?.some(label=>label!=='iTunes'))artError='封面来源暂不可用'
     const matches=rows.filter(r=>r.confident)
     reason=matches.length?'无可用补充资料':rows.length?'版本不确定':'未找到版本'
     // Keep release dates and artwork tied to one album, including when
@@ -138,15 +142,17 @@ function setupCatalog(){
     for(const row of matches){
      if(signal.aborted||!todo().length)break
      if(row!==first&&(!album||row.albumKey!==album))continue
-     const data=await api('catalogDetail',row.id,todo().includes('art'))
+     const data=await api('batchDetail',slot,row.id,todo().includes('art'))
+     if(data.artError)artError=data.artError
      take(data,row.source)
     }
-   }catch{reason='在线查询失败'}
+   }catch{reason=artError='在线查询失败'}
   }
   if(signal.aborted)return
   const filled=missing(s).filter(k=>out[k])
   for(const k of filled)s[k]=out[k]
-  return {filled,reason,sources:[...sources]}
+  const artFailed=!!artError&&todo().includes('art')
+  return {filled,artFailed,reason:artFailed?artError:reason,sources:[...sources]}
  }
  return {fill}
 }
