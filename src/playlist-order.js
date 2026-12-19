@@ -107,7 +107,7 @@ const PlaylistOrder=(()=>{
   const rows=[]
   tracks.forEach((s,index)=>{
    if(used.has(index))return
-   const file=s.file?.split('/').pop()||''
+   const file=s.file?.split(/[\\/]/).pop()||''
    const haystack=key([s.title,s.artist,s.album,file].join(' '))
    if(!terms.every(t=>haystack.includes(t)))return
    const exact=key(s.title)===title

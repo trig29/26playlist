@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "@seankit/ffmpeg-win32-x64": "9.0.2",
+    "@seankit/ffprobe-win32-x64": "9.0.2"
+  }
+}

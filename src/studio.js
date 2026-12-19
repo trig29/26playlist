@@ -54,7 +54,7 @@ async function flush(){
 }
 async function save(copy=false){
  const file=await api('save',project,copy)
- if(file){dirty=false;notify('工程已保存 · '+file.split('/').pop())}
+ if(file){dirty=false;notify('工程已保存 · '+file.split(/[\\/]/).pop())}
  return !!file
 }
 async function canReplace(){
@@ -167,7 +167,7 @@ async function previewOrder(file){
     const desc=add(button,'div','name')
     add(desc,'b','',(track.enabled?'':'[未勾选] ')+(track.title||'未命名曲目'))
     add(desc,'span','',[track.artist||'未知音乐家',track.album,clock(Math.round(track.seconds))].filter(Boolean).join(' · '))
-    const file=track.file.split('/').pop()
+    const file=track.file.split(/[\\/]/).pop()
     if(!track.file.startsWith('demo:'))add(desc,'span','pairFile',file)
     button.title=[track.artist,track.title,track.album,file].filter(Boolean).join(' · ')
     add(button,'small','',selected?'当前配对':'选择')
@@ -302,7 +302,7 @@ async function importFiles(files){
  progress?.showModal()
  try{
   for(const [i,p] of files.entries()){
-   const name=p.split('/').pop()
+   const name=p.split(/[\\/]/).pop()
    if(progress){
     $('importStatus').textContent='正在读取音频 · '+(i+1)+' / '+files.length
     $('importFile').textContent=name
@@ -821,7 +821,7 @@ window.ondrop=async e=>{
   const fresh=project.tracks.slice(before)
   if(lyrics.length===1&&audio.length===0)await importLyrics(lyrics[0])
   else if(lyrics.length){
-   const stem=x=>x.split('/').pop().replace(/[.][^.]+$/,'').toLowerCase()
+   const stem=x=>x.split(/[\\/]/).pop().replace(/[.][^.]+$/,'').toLowerCase()
    let missed=0
    for(const file of lyrics){
     const pool=audio.length?fresh:project.tracks
@@ -838,7 +838,7 @@ window.ondrop=async e=>{
 }
 window.onkeydown=e=>{
  if(exporting||document.querySelector('dialog[open]'))return
- if(e.metaKey){const map={s:e.shiftKey?'copy':'save',o:'open',n:'new',i:'add',e:'export'};if(map[e.key]){e.preventDefault();$(map[e.key]).click()}return}
+ if((window.studio.mac?e.metaKey:e.ctrlKey)&&!e.altKey){const map={s:e.shiftKey?'copy':'save',o:'open',n:'new',i:'add',e:'export'};const action=map[e.key.toLowerCase()];if(action){e.preventDefault();$(action).click()}return}
  if(e.code==='Space'&&!e.target.matches('input,textarea')&&current()){e.preventDefault();if(!e.repeat)toggle()}
  if(e.altKey&&['ArrowUp','ArrowDown'].includes(e.key)&&!e.target.matches('input,textarea')){
   e.preventDefault();const i=project.tracks.indexOf(current());moveTrack(i,i+(e.key==='ArrowUp'?-1:1))
@@ -1485,6 +1485,14 @@ async function checkStudio(){
 }
 async function boot(){
  try{
+  document.documentElement.classList.toggle('mac',window.studio.mac)
+  // Canvas needs every script available before the first measurement, including
+  // songs that are not yet visible in the editor.
+  const fonts=[...document.fonts].filter(face=>face.family.includes('Noto Sans'))
+  if(qa&&new Set(fonts.map(face=>face.family)).size!==3)throw Error('缺少内置字体')
+  const loading=fonts.map(face=>face.load())
+  if(qa)await Promise.all(loading)
+  else await Promise.allSettled(loading)
   const draft=qa?null:await api('draft')
   await replace(draft||{...empty(),introName:'小满',tracks:await api('demos')})
   dirty=!!draft

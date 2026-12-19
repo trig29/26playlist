@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict')
 const Layout=require('../src/layout.js'),media=require('../src/media.cjs')
 const spectrum=require('../src/spectrum.js')
 // Predictable CJK advances for line-breaking tests. The full application
-// verifier also exercises the real macOS font metrics on a Canvas.
+// verifier also exercises the bundled font metrics on a Canvas.
 const g={font:'',measureText(s){
  const size=Number(this.font.match(/(\d+)px/)[1])
  return {width:Array.from(s).reduce((sum,ch)=>sum+size*(ch===' '? .25:/[\x00-\x7F]/.test(ch)?.53:1),0)}

@@ -239,7 +239,7 @@ function endCard(g,credit,{black,showCredit}){
  g.globalAlpha=black;g.fillStyle='#000';g.fillRect(0,0,1920,1080)
  if(showCredit){
   g.globalAlpha=1;g.fillStyle='#eeeae3'
-  g.font='36px Georgia, "Songti SC", serif'
+  g.font='36px Georgia, "Noto Sans SC Variable","Noto Sans JP Variable","Noto Sans KR Variable",serif'
   g.letterSpacing='1px';g.textAlign='right';g.textBaseline='alphabetic'
   g.fillText(credit,1816,992,1712)
  }
@@ -497,7 +497,19 @@ function scene(s,project,art,audio,idx,total,part={head:0,tail:0}){
    fraction:clamp(t/s.duration,0,1),accent}
  }
  const spectrum=audio?makeSpectrum(audio):null
- let movingCover,fadeLayer
+ // Keep the live roll and its interruption snapshot on identical transparent
+ // surfaces. Windows rasterizes text differently on an opaque destination.
+ function transportStrips(panel,prior,t,strips){
+  strips??=[[1400,56,420,64],[800,928,1032,64]].map(([x,y,w,h])=>({image:canvas(w,h),x,y}))
+  for(const {image,x,y} of strips){
+   const ctx=image.getContext('2d')
+   ctx.setTransform(1,0,0,1,-x,-y)
+   ctx.clearRect(x,y,image.width,image.height)
+   drawTransport(ctx,panel,prior,t,ordinalRight)
+  }
+  return strips
+ }
+ let movingCover,fadeLayer,rolling
  function transition(t,previous){
   if(!previous||t>=sleeveTime)return {pose,accent,blend:1}
   const tint=ease(t/.6)
@@ -530,12 +542,7 @@ function scene(s,project,art,audio,idx,total,part={head:0,tail:0}){
   const panel=transport(t,true)
   // If another skip interrupts the roll, keep just its two visible strips.
   if(previous&&t<transportTime){
-   panel.strips=[[1400,56,420,64],[800,928,1032,64]].map(([x,y,w,h])=>{
-    const image=canvas(w,h),ctx=image.getContext('2d')
-    ctx.translate(-x,-y)
-    drawTransport(ctx,panel,previous.transport,t,ordinalRight)
-    return {image,x,y}
-   })
+   panel.strips=transportStrips(panel,previous.transport,t)
   }
   return {bg:snapshot,art:image,pose:state.pose,accent:state.accent,elapsed:(previous?.elapsed||0)+t,transport:panel}
  }
@@ -621,7 +628,11 @@ function scene(s,project,art,audio,idx,total,part={head:0,tail:0}){
   // When the large sleeve rises, reveal lyrics only once the first row clears it.
   lyrics?.draw(g,t,playing,out,from?.pose.side>pose.side ? .54 : .2)
   turntable(g,(previous?.elapsed||0)+mediaTime,playing,state.accent)
-  drawTransport(g,transport(t,playing&&!(ending&&t===s.duration)),t<transportTime?from?.transport:null,t,ordinalRight)
+  const panel=transport(t,playing&&!(ending&&t===s.duration))
+  if(from&&t>0&&t<transportTime){
+   rolling=transportStrips(panel,from.transport,t,rolling)
+   for(const {image,x,y} of rolling)g.drawImage(image,x,y)
+  }else drawTransport(g,panel,t===0?from?.transport:null,t,ordinalRight)
   return i
  }
  return {draw,pages,endpoint,lyrics,layout,palette}

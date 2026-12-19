@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'">
 <title>26playlist</title>
+<link rel="stylesheet" href="../node_modules/@fontsource-variable/noto-sans-sc/index.css">
+<link rel="stylesheet" href="../node_modules/@fontsource-variable/noto-sans-jp/index.css">
+<link rel="stylesheet" href="../node_modules/@fontsource-variable/noto-sans-kr/index.css">
 <link rel="stylesheet" href="style.css">
 <script defer src="timeline.js"></script><script defer src="lyrics.js"></script><script defer src="spectrum.js"></script><script defer src="layout.js"></script><script defer src="motion.js"></script><script defer src="player.js"></script><script defer src="wall.js"></script><script defer src="lyric-match.js"></script><script defer src="match-state.js"></script><script defer src="batch.js"></script><script defer src="catalog-ui.js"></script><script defer src="playlist-order.js"></script><script defer src="studio.js"></script><script defer src="lookup.js"></script>
 </head>
@@ -181,6 +184,6 @@
   <div class="row"><button type="button" id="clearTag">移除标签</button><div class="space"></div><button type="submit" class="cta" id="applyTag">应用标签</button></div>
  </form>
 </dialog>
-<dialog id="modal"><div id="jobTitle">正在导出</div><p id="jobDesc"></p><progress max="1"></progress><div class="row"><button id="showFile" class="cta" hidden>在访达中显示</button><div class="space"></div><button id="cancel">取消导出</button></div></dialog>
+<dialog id="modal"><div id="jobTitle">正在导出</div><p id="jobDesc"></p><progress max="1"></progress><div class="row"><button id="showFile" class="cta" hidden>打开所在文件夹</button><div class="space"></div><button id="cancel">取消导出</button></div></dialog>
 <dialog id="confirm"><h2>切换工程前保存当前歌单？</h2><p>切换后，本地草稿会更新为新工程。</p><form method="dialog" class="row"><button value="cancel">取消</button><div class="space"></div><button value="skip">不保存</button><button class="cta" value="save">保存并继续</button></form></dialog>
 </body></html>

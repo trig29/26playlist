@@ -12,7 +12,11 @@ const resources = path.join(root, 'Resources')
 const qqExtensions=['mgg','mgg1','mgg2','mflac','mflac0','mflac1','mflac2']
 const audioExtensions=['mp3','flac','m4a','wav','aac','aif','aiff','ogg','opus','caf','alac','wma',...qqExtensions]
 function bin(name) {
-  return [path.join(root,'tools',name),path.join(homedir(),'.local/bin',name),'/opt/homebrew/bin/'+name].find(existsSync) || name
+  const windows=process.platform==='win32',tool=windows?name+'.exe':name
+  const bundled=path.join(root,'tools',tool)
+  if(existsSync(bundled))return bundled
+  if(windows)return tool
+  return [path.join(homedir(),'.local/bin',name),'/opt/homebrew/bin/'+name].find(existsSync)||name
 }
 function resolve(p) {
   if (/^demo:[0-3]$/.test(p)) return path.join(resources, 'demo'+p.at(-1)+'.wav')
@@ -20,7 +24,7 @@ function resolve(p) {
   return path.normalize(p)
 }
 function launch(name,args,stdin='ignore') {
-  const child=spawn(bin(name),['-hide_banner','-loglevel','error',...args],{stdio:[stdin,'pipe','pipe']})
+  const child=spawn(bin(name),['-hide_banner','-loglevel','error',...args],{windowsHide:true,stdio:[stdin,'pipe','pipe']})
   const out=[];let error=''
   child.stdout.on('data',b=>out.push(b))
   child.stderr.on('data',b=>error=(error+b).slice(-2400))

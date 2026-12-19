@@ -4,7 +4,7 @@ const pkg=require('../package.json')
 // A self-contained project description for private builds without a public site.
 // Never infer the developer's name, email, Git remote or home directory.
 const projectPage=pkg.homepage||'data:text/plain,'+encodeURIComponent(
- '26playlist | macOS local playlist video editor | On-demand LRCLIB lyric search, preview and LRC export.')
+ '26playlist | local playlist video editor for macOS and Windows | On-demand LRCLIB lyric search, preview and LRC export.')
 const userAgent=pkg.name+' v'+pkg.version+' ('+projectPage+')'
 const clean=s=>typeof s==='string'?s.trim().slice(0,240):''
 const norm=s=>clean(s).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')

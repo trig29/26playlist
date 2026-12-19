@@ -2,15 +2,28 @@
 
 把这一年最想分享的几首歌，剪成一支带乐评的歌单视频。
 
-在 Mac 上导入本地音乐，挑出每首歌最喜欢的几十秒，排好顺序，写下想说的话。26playlist 会从专辑封面取色，用实际播放的音频绘制频谱，把歌词、乐评和切歌动画一起渲染成 **1080p、30 fps 的 MP4**。
+在 Windows 或 Mac 上导入本地音乐，挑出每首歌最喜欢的几十秒，排好顺序，写下想说的话。26playlist 会从专辑封面取色，用实际播放的音频绘制频谱，把歌词、乐评和切歌动画一起渲染成 **1080p、30 fps 的 MP4**。
 
 ![2026 年度歌单第 1 首的播放预览，左侧是专辑封面，右侧是 qyurisuu 的歌曲资料、频谱和个人乐评](docs/images/playlist.png)
 
-**[查看编辑器截图](docs/images/editor.png)** · [查看片头专辑墙](docs/images/intro.png) · [从源码运行](#从源码运行) · [制作第一支视频](#制作第一支视频) · [联网与隐私](#联网与隐私) · [开发与测试](#开发与测试)
+**[查看编辑器截图](docs/images/editor.png)** · [查看片头专辑墙](docs/images/intro.png) · [打开应用](#打开应用) · [从源码运行](#从源码运行) · [制作第一支视频](#制作第一支视频) · [联网与隐私](#联网与隐私) · [开发与测试](#开发与测试)
+
+## 打开应用
+
+v1.1.0 提供两个独立的 ZIP 包，均内置 FFmpeg、ffprobe 和 Noto Sans 中日韩字体。使用打包好的应用无需安装开发工具。
+
+| 系统 | 打开方式 |
+| --- | --- |
+| Windows 10 / 11 x64 | 将 `26playlist-1.1.0-win-x64.zip` 完整解压到本地文件夹，打开 `26playlist/26playlist.exe`。请保留同目录的 DLL 和资源文件。 |
+| macOS Apple Silicon | 解压 `26playlist-1.1.0-mac-arm64.zip`，将 `26playlist.app` 拖入「应用程序」后打开。 |
+
+Windows 版未经代码签名，SmartScreen 可能提示无法识别发布者。Mac 版使用本地临时签名，未经 Apple 公证。打开前请确认文件来源可信。
+
+在 Windows 上按 **Ctrl + I** 导入音乐、**Ctrl + S** 保存、**Ctrl + Shift + S** 另存为、**Ctrl + O** 打开工程、**Ctrl + E** 导出。在 Mac 上将 Ctrl 换成 Command。两端都能用空格播放或暂停。
 
 ## 从源码运行
 
-当前在 **Apple Silicon Mac** 上开发和测试。准备好 Node.js、npm、FFmpeg 和 ffprobe，确保终端能找到这四个命令。已验证的环境为 Node.js 26、npm 11 和 FFmpeg / ffprobe 9。导出需要 FFmpeg 支持 `libx264` 和 AAC 编码。
+准备好 Node.js、npm、FFmpeg 和 ffprobe，确保终端能找到这四个命令。已验证的环境为 Node.js 26、npm 11 和 FFmpeg / ffprobe 9。导出需要 FFmpeg 支持 `libx264` 和 AAC 编码。
 
 下载或克隆仓库后，在项目根目录运行以下命令。首次安装需要联网下载依赖和 Electron 运行时。
 
@@ -119,7 +132,9 @@ Virtual Riot / Tokyo Machine - STATIC
 
 - **继续上次编辑**　应用在停止编辑约 0.3 秒后自动保存本地草稿，下次启动时恢复。所有工程共用一份草稿，没有历史版本。
 - **从头开始**　点「新建」，如有提示选「不保存」。空白工程会覆盖当前草稿，已保存的工程文件和原始音频不受影响。
-- **保留多份歌单**　用「保存工程」或「另存为」保存独立的 `.26playlist` 文件。工程包含歌曲资料、选段、封面、歌词、乐评和核对进度，音频只记录路径。换电脑时请连同音频一起复制，尽量保留相对目录结构。找不到文件时点「重新定位」。
+- **保留多份歌单**　用「保存工程」或「另存为」保存独立的 `.26playlist` 文件。工程包含歌曲资料、选段、封面、歌词、乐评和核对进度，音频只记录路径。工程格式沿用 v1.0.0。
+
+**在 Mac 和 Windows 之间迁移**　建议将工程和音频放在同一文件夹下，例如 `年度歌单.26playlist` 和 `音乐/夜路.flac`，保存后一起复制到另一台电脑。打开工程时会优先使用相对路径。Windows 跨盘符引用只保留原路径，换电脑后若找不到文件，点「重新定位」选择音频并再次保存。
 
 分享工程前请检查文件中的本机路径和个人信息。若只想分享成片，发送导出的 MP4 即可。公开发布视频前，请确认音乐、封面和歌词等素材的使用权限。
 
@@ -134,6 +149,22 @@ Virtual Riot / Tokyo Machine - STATIC
 | `npm run verify` | 运行界面测试并导出 `.build/review.mp4` |
 | `npm run verify -- --fractional` | 验证小数秒选段，导出 52.9 秒的双曲样片 |
 | `npm run showcase` | 用四首示例生成 `.build/showcase.mp4` 和 `.build/showcase.26playlist` |
+
+[Windows 自动验证](.github/workflows/windows.yml) 使用 Windows Server 2025 x64，在含中文和空格的目录中解压并启动应用，独立检查内置音频工具，再用示例测试编辑和导出。工作流不上传安装包。
+
+<details>
+<summary>制作 Windows x64 免安装包</summary>
+
+先按上文安装项目依赖。在 Windows x64 上运行以下命令。
+
+```sh
+npm ci --prefix scripts/windows-tools --ignore-scripts
+npm run build:win
+```
+
+也可以在已安装 FFmpeg 的 Mac 上交叉打包。安装 Windows 专用工具时，在第一条命令末尾加上 `--force` 以允许跨平台获取二进制文件。[打包脚本](scripts/build-win.cjs) 校验 Electron 和媒体工具，写入应用图标及版本信息，然后生成 `dist/win-x64-1.1.0/26playlist/` 和 `dist/26playlist-1.1.0-win-x64.zip`。
+
+</details>
 
 <details>
 <summary>在 Apple Silicon Mac 上打包和更新应用</summary>
@@ -154,4 +185,4 @@ npm run build
 
 ## 致谢
 
-多来源歌词检索和双语歌词处理参考了 [LDDC](https://github.com/chenmozhijin/LDDC) 的设计。感谢 Electron、FFmpeg 和各歌词、音乐资料来源。
+多来源歌词检索和双语歌词处理参考了 [LDDC](https://github.com/chenmozhijin/LDDC) 的设计。感谢 Electron、FFmpeg 和各歌词、音乐资料来源。内置的 Noto Sans SC、JP 和 KR 由 Fontsource 提供，随包附带 SIL Open Font License。

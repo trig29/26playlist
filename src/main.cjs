@@ -1,6 +1,8 @@
 const {app,BrowserWindow,ipcMain,dialog,Menu,shell} = require('electron')
 const path=require('node:path'),sync=require('node:fs')
 const media=require('./media.cjs')
+const files=require('./project-files.cjs')
+const mac=process.platform==='darwin'
 const Lyrics=require('./lyrics.js')
 const qa=!app.isPackaged&&process.argv.includes('--verify')
 const LRCLIB=require('./lrclib.cjs')
@@ -59,12 +61,11 @@ function readProject(file){
   for(const s of p.tracks){
     for(const field of ['titleTag','albumTag'])if(s[field]!=null)validateTag(s[field])
     if(typeof s.file!=='string'||!Number.isFinite(s.seconds)||s.seconds<15)throw Error('工程内音频信息无效')
-    if(s.relative){
-      const candidate=path.resolve(path.dirname(file),s.relative)
-      if(sync.existsSync(candidate))s.file=candidate
-      delete s.relative
-    }
-    s.missing=!sync.existsSync(media.resolve(s.file))
+    const local=/^demo:[0-3]$/.test(s.file)?s.file:files.locate(file,s)
+    if(local)s.file=local
+    else if(!path.win32.isAbsolute(s.file)||!media.audioExtensions.includes(path.win32.extname(s.file).slice(1).toLowerCase()))throw Error('工程内音频路径无效')
+    delete s.relative
+    s.missing=!local||!sync.existsSync(media.resolve(local))
     for(const key of ['id','title','album','genre','artist','note','date','art'])if(typeof s[key]!=='string')throw Error('工程内曲目信息无效')
     if(s.art&&!/^data:image\/(jpeg|svg\+xml);base64,/.test(s.art))throw Error('内嵌封面格式错误')
     if(s.note.length>10000)throw Error('乐评内容异常')
@@ -81,7 +82,7 @@ function readProject(file){
   return p
 }
 async function saveLyricFile(record,stem){
-  const name=LRCLIB.filename(stem,record.timed)
+  const name=files.filename(LRCLIB.filename(stem,record.timed))
   const ext=record.timed?'lrc':'txt'
   const file=qa?path.join(app.getPath('userData'),'download.'+ext):
     (await dialog.showSaveDialog(win,{title:'保存歌词',defaultPath:name,filters:[{name:record.timed?'同步歌词':'纯文本歌词',extensions:[ext]}]})).filePath
@@ -132,15 +133,15 @@ const api={
   },
   save:async(p,copy)=>{
     let file=copy?null:projectFile
-    if(!file)file=(await dialog.showSaveDialog(win,{defaultPath:(p.title||'年度歌单').replaceAll('/','-')+'.26playlist',filters:projectFilter})).filePath
+    if(!file)file=(await dialog.showSaveDialog(win,{defaultPath:files.filename(p.title)+'.26playlist',filters:projectFilter})).filePath
     if(!file)return
-    for(const s of p.tracks)if(path.isAbsolute(s.file))s.relative=path.relative(path.dirname(file),s.file)
+    for(const s of p.tracks)s.relative=files.relative(file,s.file)
     store(file,p);projectFile=file;return file
   },
   detach:()=>{projectFile=null},
   exportStart:async title=>{
     if(job)throw Error('已有导出任务')
-    const dest=qa?path.join(app.getPath('userData'),grainTest?'trial'+(trial++)+'.mp4':showcase?'showcase.mp4':fractional?'fractional.mp4':'review.mp4'):(await dialog.showSaveDialog(win,{defaultPath:title.replaceAll('/','-')+'.mp4',filters:[{name:'MP4 视频',extensions:['mp4']}]})).filePath
+    const dest=qa?path.join(app.getPath('userData'),grainTest?'trial'+(trial++)+'.mp4':showcase?'showcase.mp4':fractional?'fractional.mp4':'review.mp4'):(await dialog.showSaveDialog(win,{defaultPath:files.filename(title)+'.mp4',filters:[{name:'MP4 视频',extensions:['mp4']}]})).filePath
     if(!dest)return false
     job=await new media.ExportJob(dest).init();return true
   },
@@ -167,7 +168,7 @@ ipcMain.handle('studio',async (e,key,...args)=>{
   return api[key](...args)
 })
 app.whenReady().then(()=>{
-  win=new BrowserWindow({width:1440,height:945,minWidth:1060,minHeight:720,show:false,backgroundColor:'#111619',title:'26playlist',titleBarStyle:'hiddenInset',webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}})
+  win=new BrowserWindow({width:1440,height:945,minWidth:1060,minHeight:720,show:false,backgroundColor:'#111619',title:'26playlist',titleBarStyle:mac?'hiddenInset':'default',autoHideMenuBar:!mac,webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}})
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   win.webContents.on('will-navigate',e=>e.preventDefault())
   if(qa){
@@ -178,7 +179,7 @@ app.whenReady().then(()=>{
   win.on('close',e=>{
     if(job){e.preventDefault();win.webContents.send('exporting');return}
   })
-  Menu.setApplicationMenu(Menu.buildFromTemplate([{role:'appMenu'},{role:'editMenu'},{label:'视图',submenu:[{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{role:'togglefullscreen'}]},{role:'windowMenu'}]))
+  Menu.setApplicationMenu(Menu.buildFromTemplate([...(mac?[{role:'appMenu'}]:[]),{role:'editMenu'},{label:'视图',submenu:[{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{role:'togglefullscreen'}]},{role:'windowMenu'}]))
   win.loadFile(path.join(__dirname,'index.html'),{query:qa?{verify:'1',fractional:Number(fractional),showcase:Number(showcase),grain:Number(grainTest),...(process.argv.includes('--quick')?{quick:'1'}:{})}:{}})
 })
 app.on('window-all-closed',()=>app.quit())

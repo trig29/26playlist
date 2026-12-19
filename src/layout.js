@@ -10,7 +10,7 @@ const Layout=(()=>{
   if(/\d$/.test(a)&&/^[.:]/.test(b)||/[.:]$/.test(a)&&/^\d/.test(b))return false
   return true
  }
- function type(g,size,weight=400){g.font=weight+' '+size+'px -apple-system, "PingFang SC","Microsoft YaHei",sans-serif'}
+ function type(g,size,weight=400){g.font=weight+' '+size+'px "Noto Sans SC Variable","Noto Sans JP Variable","Noto Sans KR Variable",sans-serif'}
  function metric(g,s,numeric=false){
   if(!numeric)return g.measureText(s).width
   const slot=g.measureText('0').width

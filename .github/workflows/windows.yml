@@ -1,0 +1,61 @@
+name: Windows x64
+on:
+  workflow_dispatch:
+  push:
+    branches: ['test/windows-*']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Install pinned tools
+        shell: pwsh
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node node_modules/electron/install.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm ci --prefix scripts/windows-tools --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($tool in 'ffmpeg','ffprobe') {
+            (Resolve-Path "scripts/windows-tools/node_modules/@seankit/$tool-win32-x64/bin").Path >> $env:GITHUB_PATH
+          }
+      - run: npm test
+      - name: Build portable ZIP
+        run: npm run build:win
+      - name: Check packaged startup and bundled media tools
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $target = Join-Path $env:RUNNER_TEMP '中文 歌单'
+          Expand-Archive "dist/26playlist-$version-win-x64.zip" -DestinationPath $target
+          $folder = Join-Path $target '26playlist'
+          $exe = Join-Path $folder '26playlist.exe'
+          if ((Get-Item $exe).VersionInfo.ProductName -ne '26playlist') { throw 'Wrong executable metadata' }
+          node scripts/check-win.cjs "$folder"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $proc = Start-Process -FilePath $exe -PassThru
+          try {
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Milliseconds 500
+              $proc.Refresh()
+              if ($proc.HasExited) { throw 'App exited during startup' }
+              if ($proc.MainWindowHandle -ne 0 -and $proc.Responding) { break }
+            }
+            if (!$proc.MainWindowHandle -or !$proc.Responding) { throw 'No responsive window' }
+            Write-Host "Started $($proc.MainWindowTitle)"
+          } finally {
+            if (!$proc.HasExited) { $proc.CloseMainWindow() | Out-Null }
+          }
+      - name: Editor and project round trip
+        run: npm run verify -- --quick
+      - name: Export 52.9 seconds with intro and credits
+        run: npm run verify -- --fractional

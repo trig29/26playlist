@@ -3,7 +3,7 @@ const fs=require('node:fs')
 const path=require('node:path')
 const {execFileSync}=require('node:child_process')
 
-const files=['src','Resources','package.json']
+const appFiles=require('./app-files.cjs')
 const seals=['MacOS/26playlist','_CodeSignature']
 const json=file=>JSON.parse(fs.readFileSync(file,'utf8'))
 const verify=app=>execFileSync('/usr/bin/codesign',['--verify','--strict','--deep',app])
@@ -11,6 +11,7 @@ const verify=app=>execFileSync('/usr/bin/codesign',['--verify','--strict','--dee
 function update(root,sign=app=>execFileSync('/usr/bin/codesign',['--force','--sign','-',app]),check=verify){
  const pkg=json(path.join(root,'package.json'))
  if(!/^\d+\.\d+\.\d+$/.test(pkg.version)||pkg.name!=='26playlist')throw Error('项目名称或版本号异常')
+ const files=appFiles.entries(pkg)
  const dir=path.join(root,'dist','mac-arm64-'+pkg.version)
  const app=path.join(dir,'26playlist.app'),contents=path.join(app,'Contents')
  const target=path.join(contents,'Resources','app')
@@ -33,7 +34,7 @@ function update(root,sign=app=>execFileSync('/usr/bin/codesign',['--force','--si
  let clean=true
  try{
   fs.mkdirSync(fresh);fs.mkdirSync(backup)
-  for(const f of files)fs.cpSync(path.join(root,f),path.join(fresh,f),{recursive:true})
+  appFiles.copy(root,fresh,pkg)
   for(const f of seals)fs.cpSync(path.join(contents,f),path.join(backup,f),{recursive:true})
   try{
    for(const f of files){
