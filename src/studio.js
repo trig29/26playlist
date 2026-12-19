@@ -78,6 +78,7 @@ function add(parent,tag,className,txt){
 const batch=setupBatch(),catalogUI=setupCatalog()
 function queue(){
  batch.refresh()
+ refreshGenres()
  if(playing){
   const nextTrack=following()
   if(upcoming?.key!==(nextTrack?key(nextTrack):undefined))prefetch()
@@ -408,6 +409,7 @@ async function prepare(){
 async function select(id,autoplay=false,at=0,from=null,ready=null){
  previous=from
  clearTimeout(prepareTimer);stop();loadVersion++;const v=loadVersion
+ genreCaret=null
  selected=id;clip=active=peaks=art=null;sourceKey='';position=at;resumeOnLoad=autoplay;queue()
  const s=current()
  document.querySelector('.movie').hidden=!s;document.querySelector('.empty').hidden=!!s;$('editor').hidden=!s
@@ -595,12 +597,54 @@ for(const field of ['start','bodyStart']){
 $('seek').oninput=()=>seek(+$('seek').value)
 $('match').onchange=()=>{project.match=$('match').checked;if(current())applyTrim(current());changed()}
 for(const k of ['title','author','introName'])$(k).oninput=()=>{project[k]=$(k).value;changed();rebuild()}
-for(const [id,k] of Object.entries(fields))$(id).oninput=()=>{
+const genreInput=$('genre'),genreOptions=$('genreOptions'),genreList=$('genreList'),moreGenres=$('moreGenres')
+const genreField=genreInput.closest('.genreField')
+let genreCaret=null
+function refreshGenres(){
+ const s=current()
+ const options=s?Genres.suggest(project.tracks,s,genreCaret):[]
+ const limit=genreField.clientWidth<400?2:3
+ genreList.hidePopover()
+ genreOptions.replaceChildren();genreList.replaceChildren()
+ moreGenres.hidden=options.length<=limit
+ moreGenres.textContent='+'+Math.max(0,options.length-limit)
+ for(const [i,{label,value}] of options.entries()){
+  const button=add(i<limit?genreOptions:genreList,'button','',label)
+  button.title=label
+  button.onclick=()=>{
+   if(current()!==s)return
+   if(value.length>genreInput.maxLength)return notify('风格总长不能超过 80 字，请先缩短已有风格。')
+   genreInput.value=value
+   genreCaret=null
+   editField('genre','genre')
+   genreInput.focus()
+  }
+ }
+}
+new ResizeObserver(refreshGenres).observe(genreField)
+function finishGenreEdit(){
+ if(genreCaret===null)return
+ genreCaret=null
+ refreshGenres()
+}
+genreField.addEventListener('focusout',e=>{
+ if(!genreField.contains(e.relatedTarget))finishGenreEdit()
+})
+genreInput.onkeydown=e=>{
+ if(e.key==='Enter'&&!e.isComposing){finishGenreEdit();genreInput.blur()}
+}
+function editField(id,k){
  const s=current();s[k]=$(id).value
  if(k!=='note')batch.edited(s,k)
  if(!s.art&&['title','artist'].includes(k))art=fallback(s)
- changed();if(k!=='note')queue()
+ changed()
+ if(k==='genre')refreshGenres()
+ else if(k!=='note')queue()
  rebuild()
+}
+for(const [id,k] of Object.entries(fields))$(id).oninput=e=>{
+ if(k==='genre')genreCaret=e.inputType==='insertFromPaste'?null:genreInput.selectionStart
+ editField(id,k)
 }
 on('openRYM',()=>{
  const s=current()
@@ -608,7 +652,7 @@ on('openRYM',()=>{
 })
 $('genre').onpaste=e=>{
  const input=e.currentTarget,raw=e.clipboardData.getData('text/plain')
- const text=raw.split(/[,，、;；\r\n\t]+/).map(s=>s.trim()).filter(Boolean).join(' · ')
+ const text=Genres.format(raw)
  const {selectionStart:start,selectionEnd:end}=input
  if(input.value.length-(end-start)+text.length>input.maxLength){
   e.preventDefault()
@@ -618,7 +662,7 @@ $('genre').onpaste=e=>{
  e.preventDefault()
  if(!text)return
  input.setRangeText(text,start,end,'end')
- input.dispatchEvent(new Event('input',{bubbles:true}))
+ input.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertFromPaste'}))
 }
 const presets=[
  {text:'Best Album Pick',color:'#ffda89'},{text:'Best Track Pick',color:'#a9ebcf'},
@@ -1095,6 +1139,7 @@ async function checkStudio(){
  await until(()=>clip?.key===key(current()),'排序后未更新片头音频')
  assert([2,1,0,3].every((from,i)=>project.tracks[i]===originalOrder[from])&&current().id===first,'排序改变了当前曲目或未匹配项')
  assert(clip.audio.data[0].length===20*48000,'排序后片头仍在原曲目')
+ assert(genreOptions.firstElementChild?.textContent==='Indie Rock','排序后未推荐上一首的风格')
  await api('qaSave',project)
  const reordered=await api('qaOpen')
  assert(reordered.tracks.every((s,i)=>s.id===project.tracks[i].id&&s.note===project.tracks[i].note),'排序后保存工程丢失顺序或乐评')
@@ -1268,6 +1313,44 @@ async function checkStudio(){
  $('reviewFill').click()
  await until(()=>extra.art===ferry.art&&!$('batch').open&&clip,'单曲补缺未恢复缓存封面')
  assert(!extra.genre&&$('reviewFill').hidden&&$('batchStart').hidden,'风格为空时不应自动写入或提示补缺')
+ const genreLabels=()=>[...genreOptions.children,...genreList.children].map(b=>b.textContent)
+ assert(genreLabels().join(' · ')===multi&&!moreGenres.hidden,'未展示同专辑全部风格')
+ genreInput.scrollIntoView({block:'nearest'})
+ await new Promise(r=>setTimeout(r,120))
+ await api('qaScreen','genres')
+ moreGenres.click()
+ assert(genreList.matches(':popover-open'),'更多风格未展开')
+ const lastGenre=genreList.lastElementChild
+ const bounds=lastGenre.getBoundingClientRect()
+ assert(document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2)===lastGenre,'风格选项被遮挡')
+ lastGenre.click()
+ assert(extra.genre==='Noise Pop'&&!genreLabels().includes('Noise Pop'),'未添加风格或重复推荐')
+ genreOptions.firstElementChild.click()
+ assert(genreInput.value==='Noise Pop · Dream Pop'&&extra.genre===genreInput.value,'连续添加风格失败')
+ const typeGenre=value=>{
+  genreInput.value=value
+  genreInput.dispatchEvent(new InputEvent('input',{inputType:'insertText',bubbles:true}))
+ }
+ typeGenre('Jazz, i')
+ assert(genreLabels().includes('Indie Rock')&&genreLabels().includes('Indie Pop'),'输入未跨专辑匹配')
+ typeGenre('Jazz, indie r')
+ assert(genreLabels().join()==='Indie Rock','逐字筛选未更新')
+ const suggestion=genreOptions.firstElementChild.getBoundingClientRect()
+ const x=Math.round(suggestion.x+suggestion.width/2)
+ await api('qaClick',x,x,Math.round(suggestion.y+suggestion.height/2))
+ await until(()=>extra.genre==='Jazz · Indie Rock','点击补全选项时输入框丢失匹配')
+ assert(extra.genre==='Jazz · Indie Rock'&&active.layout.meta.rows.flat().some(f=>f.run.rows.includes(extra.genre)),'风格补全未更新成片')
+ typeGenre('自定义')
+ assert(!genreLabels().length,'无关推荐未清空')
+ genreInput.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))
+ assert(genreLabels().join(' · ')===multi&&extra.genre==='自定义','回车后未保留手填内容或恢复推荐')
+ typeGenre('电子')
+ // The hidden verification window has no OS focus, so model a tab to another field.
+ genreInput.dispatchEvent(new FocusEvent('focusout',{relatedTarget:$('album'),bubbles:true}))
+ assert(genreLabels().join(' · ')===multi&&extra.genre==='电子','切换输入框后未恢复推荐')
+ typeGenre('')
+ assert(genreLabels().join(' · ')===multi,'清空后未恢复专辑风格')
+ console.log('Checked genre suggestions, overflow, appending and typeahead')
  $('metaStart').click()
  await until(()=>$('metaDialog').open&&field('genre')&&!field('genre').disabled,'无法手选 Deezer 风格')
  assert(!field('genre').checked,'空白风格默认应不勾选')
@@ -1288,6 +1371,7 @@ async function checkStudio(){
   assert($('trimTip').hidden&&!waveDrag,'松手后未退出拖动')
  }
  await dragWave('endGrip',-.7)
+ assert(active.endpoint().transport.length==='0:19','播放器未四舍五入到整秒')
  assert(current().start===0&&current().duration===19.3&&+$('duration').value===19.3,'首曲拖动终点改变了起点或时长精度')
  assert(clip.audio.data[0].length===253*4800&&active.pages.at(-1).end===19.3,'小数时长与试听或乐评时间不一致')
  await dragWave('wave',1.2)
@@ -1301,6 +1385,7 @@ async function checkStudio(){
  await api('qaScreen','trimtail')
  $('length').value='22.6';$('length').dispatchEvent(new Event('change'))
  await until(()=>clip?.key===key(current()),'输入小数时长后未载入')
+ assert(active.endpoint().transport.length==='0:23','播放器未正确四舍五入')
  assert(current().duration===22.6&&+$('duration').value===22.6,'时长输入框与滑块不同步')
  await api('qaSave',project)
  const reload=await api('qaOpen')

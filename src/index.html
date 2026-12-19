@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="../node_modules/@fontsource-variable/noto-sans-jp/index.css">
 <link rel="stylesheet" href="../node_modules/@fontsource-variable/noto-sans-kr/index.css">
 <link rel="stylesheet" href="style.css">
-<script defer src="timeline.js"></script><script defer src="lyrics.js"></script><script defer src="spectrum.js"></script><script defer src="layout.js"></script><script defer src="motion.js"></script><script defer src="player.js"></script><script defer src="wall.js"></script><script defer src="lyric-match.js"></script><script defer src="match-state.js"></script><script defer src="batch.js"></script><script defer src="catalog-ui.js"></script><script defer src="playlist-order.js"></script><script defer src="studio.js"></script><script defer src="lookup.js"></script>
+<script defer src="timeline.js"></script><script defer src="lyrics.js"></script><script defer src="spectrum.js"></script><script defer src="layout.js"></script><script defer src="motion.js"></script><script defer src="player.js"></script><script defer src="wall.js"></script><script defer src="lyric-match.js"></script><script defer src="match-state.js"></script><script defer src="batch.js"></script><script defer src="catalog-ui.js"></script><script defer src="playlist-order.js"></script><script defer src="genres.js"></script><script defer src="studio.js"></script><script defer src="lookup.js"></script>
 </head>
 <body>
 <header>
@@ -89,8 +89,16 @@
     <div class="metadata">
      <div class="tagField"><div class="row"><label for="song">歌名</label><button id="titleTag" aria-label="编辑歌名标签"></button></div><input id="song" maxlength="120"></div><label>音乐家<input id="artist" maxlength="120"></label>
      <div class="tagField"><div class="row"><label for="album">专辑</label><button id="albumTag" aria-label="编辑专辑标签"></button></div><input id="album" maxlength="120"></div><label>发行日期<input id="date" maxlength="36"></label>
-     <div class="tagField"><div class="row"><label for="genre">音乐风格</label><button id="openRYM" title="在默认浏览器中用音乐家和专辑名搜索 Rate Your Music">RYM ↗</button></div><input id="genre" maxlength="80" placeholder="手填或粘贴风格"></div>
-     <div class="row assets"><button id="art">换封面</button><button id="relink">定位音频</button></div>
+     <div class="genreField">
+      <div class="row genreHeader">
+       <label for="genre">音乐风格</label>
+       <div id="genreOptions" role="group" aria-label="推荐风格"></div>
+       <button id="moreGenres" popovertarget="genreList" aria-label="更多推荐风格" hidden></button>
+       <div id="genreList" popover aria-label="更多推荐风格"></div>
+       <button id="openRYM" title="在默认浏览器中用音乐家和专辑名搜索 Rate Your Music">RYM ↗</button>
+      </div>
+      <div class="row assets"><input id="genre" maxlength="80" autocomplete="off" placeholder="手填或粘贴风格"><button id="art">换封面</button><button id="relink">定位音频</button></div>
+     </div>
     </div>
     <div class="comment"><div class="row"><label for="note">个人乐评</label><span class="tip" id="pageHint">空一行换页</span><div class="space"></div><span id="count"></span></div>
      <textarea id="note" aria-describedby="pageHint" placeholder="写下你想分享的那一刻…"></textarea>

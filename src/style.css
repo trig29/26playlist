@@ -40,9 +40,9 @@ label,.weak,#summary,#count,#range,#reading,.tip,.source{font-size:12px;color:va
 #wavebox.resizing,#wavebox.resizing *{cursor:ew-resize}
 #wavebox.moving,#wavebox.moving *{cursor:grabbing}
 #trimTip{position:absolute;bottom:calc(100% + 5px);transform:translateX(-50%);padding:4px 9px;white-space:nowrap;font-variant-numeric:tabular-nums;color:#122d23;background:var(--accent);border-radius:6px;box-shadow:0 2px 8px #0005;font-size:12px;pointer-events:none}
-.editgrid{display:grid;grid-template-columns:1fr 1fr;gap:22px;border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.metadata{display:grid;grid-template-columns:1fr 1fr;gap:9px 12px}.metadata input:not([type]){padding:6px 9px;margin-top:3px;font-size:13px}.assets{align-self:end;padding-bottom:2px;gap:5px}
+.editgrid{display:grid;grid-template-columns:1fr 1fr;gap:22px;border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.metadata{display:grid;grid-template-columns:1fr 1fr;gap:9px 12px}.metadata input:not([type]){padding:6px 9px;margin-top:3px;font-size:13px}.assets{gap:5px}.assets input{flex:1;margin-right:5px}
 .comment{display:flex;flex-direction:column;gap:6px;min-width:0}textarea{flex:1;min-height:97px;resize:vertical;line-height:1.65}#pagebuttons{display:flex;gap:5px;overflow:auto;max-width:60%}#pagebuttons button{padding:2px 7px}#reading{margin-left:auto}.error{color:#ffad92!important}
-#notice{position:fixed;z-index:3;bottom:20px;left:50%;transform:translateX(-50%);border:1px solid #47565c;border-radius:10px;background:#283237;box-shadow:0 10px 35px #0006;padding:11px 16px;max-width:75%;overflow-wrap:anywhere}
+#notice{pointer-events:none;position:fixed;z-index:3;bottom:20px;left:50%;transform:translateX(-50%);border:1px solid #47565c;border-radius:10px;background:#283237;box-shadow:0 10px 35px #0006;padding:11px 16px;max-width:75%;overflow-wrap:anywhere}
 dialog{width:450px;color:var(--white);background:#1c2427;border:1px solid #455053;padding:24px;border-radius:18px;box-shadow:0 20px 60px #0009}dialog::backdrop{background:#030808a8;backdrop-filter:blur(5px)}dialog p,.empty p{color:#acb8bc;white-space:pre-wrap;overflow-wrap:anywhere}#jobTitle{font-weight:600;font-size:19px}progress{width:100%;height:9px;margin:7px 0 22px}
 [hidden]{display:none!important}
 @media(max-height:820px){.workspace{gap:10px;padding:10px 18px}.stage{flex-basis:285px;min-height:285px}#editor{padding:9px 14px}.editgrid{padding-top:8px;margin-top:8px}.metadata{gap:5px 10px}#wave{height:38px}.metadata input:not([type]){padding:4px 7px}}
@@ -50,6 +50,16 @@ dialog{width:450px;color:var(--white);background:#1c2427;border:1px solid #45505
 .tagField{min-width:0}.tagField .row{justify-content:space-between;height:17px}
 .tagField button{display:block;max-width:78%;overflow:hidden;text-overflow:ellipsis;line-height:17px;padding:0 6px;font-size:11px;background:#293634;color:var(--accent);border:0;border-radius:5px}
 .tagField input:not([type]){display:block}.tagField button:hover,#tagOptions button:hover{filter:brightness(1.14)}
+.genreField{grid-column:1/-1;min-width:0}
+.genreHeader,#genreOptions{display:flex;align-items:center;gap:5px;height:17px}
+#genreOptions{flex:1;min-width:0;justify-content:flex-end}
+.genreHeader button{display:block;padding:0 6px;line-height:17px;font-size:11px;border:0;border-radius:5px;background:#293634;color:var(--accent)}
+.genreHeader button:hover{background:#37534c;color:#e3fff5}
+#genreOptions button{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#moreGenres{anchor-name:--more-genres}
+#genreList{position-anchor:--more-genres;position-area:top span-left;justify-self:end;margin:0 0 6px;width:320px;max-height:165px;overflow:auto;padding:9px;border:1px solid #455053;border-radius:10px;background:#191e21;box-shadow:0 6px 20px #0006}
+#genreList:popover-open{display:flex;flex-wrap:wrap;gap:6px}
+#genreList button{white-space:normal;overflow-wrap:anywhere;text-align:left;padding:3px 7px}
 #tagDialog{width:414px}#tagHeading{font-size:17px}#closeTags{border:0;font-size:20px;padding:0 7px;background:transparent}
 #tagOptions{display:flex;gap:8px;flex-wrap:wrap;margin:19px 0;max-height:192px;overflow:auto}
 #tagOptions button{border:0;font-weight:600;padding:6px 10px;font-size:12px;max-width:100%}

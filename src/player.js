@@ -493,7 +493,7 @@ function scene(s,project,art,audio,idx,total,part={head:0,tail:0}){
  function transport(t,playing){
   // The last encoded frame reads e.g. 0:19. Don't flash 0:20 for a single frame.
   const display=playing?Math.min(t,s.duration-1/30):t
-  return {number:pad(idx+1),ink:palette[3],elapsed:clock(display),length:durationClock(s.duration),
+  return {number:pad(idx+1),ink:palette[3],elapsed:clock(display),length:clock(Math.round(s.duration)),
    fraction:clamp(t/s.duration,0,1),accent}
  }
  const spectrum=audio?makeSpectrum(audio):null
