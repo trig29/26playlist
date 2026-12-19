@@ -1328,6 +1328,12 @@ async function checkStudio(){
  const repeatedWall=await CoverWall.prepare(repeatedPlan)
  active.draw(screen,-3,true,previous,true,repeatedWall)
  assert(screen.toDataURL()===frame,'同专辑多首歌改变了封面墙的大小或排列')
+ const many=Array.from({length:100},(_,i)=>({title:'Album '+(i+1),artist:'',album:'Album '+(i+1)}))
+ const rolling=await CoverWall.prepare(CoverWall.plan(many))
+ for(const [name,t] of [['start',-5],['middle',-3],['end',-1]]){
+  active.draw(screen,t,true,previous,true,rolling)
+  await png('rolling'+name,screen)
+ }
  seek(-2);assert(frame!==$('player').toDataURL(),'封面墙未移动')
  seek(-3);assert(frame===$('player').toDataURL(),'再次定位片头时画面发生变化')
  await api('qaScreen','titleeditor')
