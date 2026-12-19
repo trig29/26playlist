@@ -76,11 +76,45 @@ const PlaylistOrder=(()=>{
    if(credits[i]===credits[matches[existing.length].index])existing.push(i)
   }
   if(existing.length===matches.length)matches.forEach((m,i)=>m.index=existing[i])
+  return arrange(tracks.length,matches,skipped)
+ }
+ function arrange(length,matches,skipped){
   const used=new Set(matches.map(m=>m.index))
-  const order=tracks.map((_,i)=>i)
+  const order=Array.from({length},(_,i)=>i)
   let next=0
-  for(let i=0;i<tracks.length;i++)if(used.has(i))order[i]=matches[next++].index
+  for(let i=0;i<length;i++)if(used.has(i))order[i]=matches[next++].index
   return {order,matches,skipped,moved:order.filter((from,to)=>from!==to).length}
+ }
+ // Manual selections refer to original playlist positions, even for copies
+ // with identical credits. Keep the initial automatic matches fixed.
+ function pair(base,choices){
+  const matches=base.matches.slice(),used=new Set(matches.map(m=>m.index))
+  const skipped=base.skipped.filter(({number})=>{
+   if(!choices.has(number))return true
+   const index=choices.get(number)
+   if(!Number.isInteger(index)||index<0||index>=base.order.length||used.has(index))throw Error('请选择尚未配对的曲目')
+   used.add(index)
+   matches.push({number,index,manual:true})
+   return false
+  })
+  matches.sort((a,b)=>a.number-b.number)
+  return arrange(base.order.length,matches,skipped)
+ }
+ function candidates(tracks,matches,item,query=''){
+  const used=new Set(matches.filter(m=>m.number!==item.number).map(m=>m.index))
+  const terms=clean(query).split(' ').filter(Boolean)
+  const name=parse(item.line),title=key(name?.title||item.line),artist=key(name?.artist||'')
+  const rows=[]
+  tracks.forEach((s,index)=>{
+   if(used.has(index))return
+   const file=s.file?.split('/').pop()||''
+   const haystack=key([s.title,s.artist,s.album,file].join(' '))
+   if(!terms.every(t=>haystack.includes(t)))return
+   const exact=key(s.title)===title
+   const rank=(exact?4:haystack.includes(title)?2:0)+(artist&&haystack.includes(artist)?1:0)
+   rows.push({index,rank})
+  })
+  return rows.sort((a,b)=>b.rank-a.rank).map(r=>r.index)
  }
  async function read(file){
   if(!/\.txt$/i.test(file.name))throw Error('请选择 TXT 歌单文件。')
@@ -93,6 +127,6 @@ const PlaylistOrder=(()=>{
    catch{throw Error('无法读取 TXT，请将文件另存为 UTF-8。')}
   }
  }
- return {plan,read}
+ return {plan,pair,candidates,read}
 })()
 if(typeof module!=='undefined')module.exports=PlaylistOrder

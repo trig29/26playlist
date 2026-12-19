@@ -145,42 +145,110 @@ async function previewOrder(file){
  const owner=project,text=await PlaylistOrder.read(file)
  if(project!==owner||exporting||document.querySelector('dialog[open]'))return
  const tracks=project.tracks.slice()
- const {order,matches,skipped,moved}=PlaylistOrder.plan(tracks,text)
+ const base=PlaylistOrder.plan(tracks,text),choices=new Map()
  const dialog=$('orderDialog'),rows=$('orderRows'),issues=$('orderIssues')
+ const picker=$('pairDialog'),search=$('pairSearch'),list=$('pairList')
+ let result=base,limit=100
  if(playing||resumeOnLoad)pause()
  $('orderFilename').textContent=file.name
- $('orderSummary').textContent='匹配 '+matches.length+' 首 · '+moved+' 首将移动 · 跳过 '+skipped.length+' 行'
- rows.replaceChildren();issues.replaceChildren()
- if(skipped.length){
-  const details=add(issues,'details','')
-  details.open=!matches.length
-  add(details,'summary','','查看跳过的 '+skipped.length+' 行')
-  for(const item of skipped.slice(0,100)){
-   const row=add(details,'div','orderRow')
-   add(row,'small','','第 '+item.number+' 行')
-   add(row,'span','',item.line)
-   add(row,'small','',item.reason)
+ function choose(item){
+  $('pairHeading').textContent='手动配对 · 第 '+item.number+' 行'
+  $('pairLine').textContent=item.line
+  search.value=''
+  function filter(){
+   const indices=PlaylistOrder.candidates(tracks,result.matches,item,search.value)
+   $('pairCount').textContent='可选 '+indices.length+' 首 · 点击曲目配对，已分配给其他行的曲目不显示'
+   list.replaceChildren()
+   if(!indices.length)add(list,'p','',search.value.trim()?'没有符合搜索条件的曲目。':'歌单中没有剩余曲目。可先解除其他手动配对。')
+   for(const index of indices){
+    const track=tracks[index],button=add(list,'button','pairOption')
+    const selected=choices.get(item.number)===index
+    button.setAttribute('aria-pressed',String(selected))
+    add(button,'small','',pad(index+1))
+    const desc=add(button,'div','name')
+    add(desc,'b','',(track.enabled?'':'[未勾选] ')+(track.title||'未命名曲目'))
+    add(desc,'span','',[track.artist||'未知音乐家',track.album,clock(Math.round(track.seconds))].filter(Boolean).join(' · '))
+    const file=track.file.split('/').pop()
+    if(!track.file.startsWith('demo:'))add(desc,'span','pairFile',file)
+    button.title=[track.artist,track.title,track.album,file].filter(Boolean).join(' · ')
+    add(button,'small','',selected?'当前配对':'选择')
+    button.onclick=()=>{
+     picker.close()
+     choices.set(item.number,index)
+     render(item.number)
+    }
+   }
+   list.scrollTop=0
   }
-  if(skipped.length>100)add(details,'p','weak','仅显示前 100 行。')
+  search.oninput=filter
+  search.onkeydown=e=>{
+   if(e.key==='Enter'&&!e.isComposing&&list.querySelectorAll('button').length===1){
+    e.preventDefault();list.querySelector('button').click()
+   }
+  }
+  filter()
+  picker.showModal()
  }
- if(matches.length){
-  const byIndex=new Map(matches.map(m=>[m.index,m]))
-  const head=add(rows,'div','orderRow orderHead')
-  for(const label of ['原位 → 新位','排序后的歌单','匹配依据'])add(head,'small','',label)
-  order.forEach((from,to)=>{
-   const track=tracks[from],match=byIndex.get(from)
-   const row=add(rows,'div','orderRow'+(from!==to?' moved':''))
-   add(row,'span','orderIndex',pad(from+1)+' → '+pad(to+1))
-   const desc=add(row,'div','name')
-   add(desc,'b','',(track.enabled?'':'[未勾选] ')+(track.title||'未命名曲目'))
-   add(desc,'span','',track.artist||'未知音乐家')
-   desc.title=[track.artist,track.title].filter(Boolean).join(' - ')
-   add(row,'small',match?.partial?'partial':'',match?(match.partial?'主艺人 · ':'')+'第 '+match.number+' 行':'保留原位')
-  })
- }else add(rows,'p','',skipped.length?'没有匹配的歌曲。每行请使用「音乐家 - 歌名」，短横线两侧需留空格。':'TXT 文件中没有歌曲。')
- $('orderHint').textContent=moved?'未匹配的歌保留原位，勾选状态不变。':matches.length?'当前顺序无需调整。':'请核对文件内容后重试。'
- $('orderApply').disabled=!moved
+ function render(focusLine){
+  result=PlaylistOrder.pair(base,choices)
+  const {order,matches,skipped,moved}=result
+  $('orderSummary').textContent='匹配 '+matches.length+' 首'+(choices.size?'（手动 '+choices.size+' 首）':'')+' · '+moved+' 首将移动 · 跳过 '+skipped.length+' 行'
+  const scroll=$('orderPreview').scrollTop
+  rows.replaceChildren();issues.replaceChildren()
+  let focus
+  if(base.skipped.length){
+   const details=add(issues,'details','')
+   details.open=!!focusLine||!base.matches.length
+   add(details,'summary','','手动配对 · '+(skipped.length?'还有 '+skipped.length+' 行未配对':'已全部配对'))
+   for(const item of base.skipped.slice(0,limit)){
+    const track=tracks[choices.get(item.number)]
+    const row=add(details,'div','orderRow pairRow')
+    const label=add(row,'small','','第 '+item.number+' 行')
+    add(label,'span',track?'paired':'',track?'已配对':item.reason)
+    const desc=add(row,'div','',item.line)
+    if(track)add(desc,'div','paired','→ '+pad(choices.get(item.number)+1)+' · '+[track.artist,track.title].filter(Boolean).join(' - '))
+    const actions=add(row,'div','row')
+    const button=add(actions,'button','pairStart',track?'更换':'手动配对')
+    button.setAttribute('aria-label',button.textContent+'第 '+item.number+' 行')
+    button.onclick=()=>choose(item)
+    if(item.number===focusLine)focus=button
+    if(track){
+     const undo=add(actions,'button','pairUndo','解除')
+     undo.setAttribute('aria-label','解除第 '+item.number+' 行的配对')
+     undo.onclick=()=>{choices.delete(item.number);render(item.number)}
+    }
+   }
+   if(base.skipped.length>limit)add(details,'button','pairMore','显示更多').onclick=()=>{
+    const first=base.skipped[limit].number
+    limit+=100;render(first)
+   }
+  }
+  if(matches.length){
+   const byIndex=new Map(matches.map(m=>[m.index,m]))
+   const head=add(rows,'div','orderRow orderHead')
+   for(const label of ['原位 → 新位','排序后的歌单','匹配依据'])add(head,'small','',label)
+   order.forEach((from,to)=>{
+    const track=tracks[from],match=byIndex.get(from)
+    const row=add(rows,'div','orderRow'+(from!==to?' moved':''))
+    add(row,'span','orderIndex',pad(from+1)+' → '+pad(to+1))
+    const desc=add(row,'div','name')
+    add(desc,'b','',(track.enabled?'':'[未勾选] ')+(track.title||'未命名曲目'))
+    add(desc,'span','',track.artist||'未知音乐家')
+    desc.title=[track.artist,track.title].filter(Boolean).join(' - ')
+    add(row,'small',match?.manual?'paired':match?.partial?'partial':'',match?(match.manual?'手动 · ':match.partial?'主艺人 · ':'')+'第 '+match.number+' 行':'保留原位')
+   })
+  }else add(rows,'p','',skipped.length?'尚未匹配曲目。可在上方手动配对。':'TXT 文件中没有歌曲。')
+  $('orderHint').textContent=moved?'未匹配的歌保留原位，勾选状态不变。':matches.length?'当前顺序无需调整。':'请核对文件内容后重试。'
+  $('orderApply').disabled=!moved
+  $('orderPreview').scrollTop=scroll
+  if(focus){
+   focus.focus({preventScroll:true})
+   focus.scrollIntoView({block:'nearest'})
+  }
+ }
+ render()
  $('orderApply').onclick=()=>{
+  const {order,moved}=result
   dialog.close()
   if(project!==owner||tracks.length!==project.tracks.length||tracks.some((s,i)=>s!==project.tracks[i]))return notify('歌单已变更，请重新选择 TXT。')
   project.tracks=order.map(i=>tracks[i])
@@ -200,6 +268,12 @@ $('orderFile').onchange=e=>{
  previewOrder(file).catch(report)
 }
 $('orderCancel').onclick=()=>$('orderDialog').close()
+$('pairCancel').onclick=()=>$('pairDialog').close()
+$('pairDialog').onclose=()=>{
+ if($('pairDialog').open)return
+ $('pairSearch').oninput=$('pairSearch').onkeydown=null
+ $('pairList').replaceChildren()
+}
 function removeItem(i){
  const s=project.tracks[i]
  if(s.note&&!confirm('从歌单中移除《'+s.title+'》和它的乐评？原音频会保留。'))return
@@ -992,6 +1066,23 @@ async function checkStudio(){
  $('orderIssues').querySelector('details').open=true
  await new Promise(r=>setTimeout(r,100))
  await api('qaScreen','order')
+ const pairButton=()=>$('orderIssues').querySelector('.pairStart')
+ pairButton().click()
+ assert($('pairDialog').open&&$('pairList').children.length===2,'已占用的曲目仍可配对')
+ await new Promise(r=>setTimeout(r,100))
+ await api('qaScreen','pair')
+ $('pairSearch').value='harbor'
+ $('pairSearch').dispatchEvent(new Event('input'))
+ assert($('pairList').querySelectorAll('button').length===1,'配对搜索结果错误')
+ $('pairList').querySelector('button').click()
+ assert($('orderSummary').textContent.includes('手动 1 首')&&$('orderRows').children[3].textContent.includes('手动 · 第 2 行'),'手动选择未更新预览')
+ pairButton().click()
+ $('pairList').querySelector('button').click()
+ assert($('orderRows').children[2].textContent.includes('手动 · 第 2 行'),'未更换配对')
+ $('orderIssues').querySelector('.pairUndo').click()
+ assert($('orderSummary').textContent.includes('跳过 1 行')&&!$('orderRows').querySelector('.paired'),'解除配对失败')
+ pairButton().click()
+ $('pairList').querySelector('button').click()
  $('orderCancel').click()
  assert(project.tracks.every((track,i)=>track===originalOrder[i]),'取消排序改动了歌单')
  const dropFile=new DataTransfer()
@@ -1008,7 +1099,10 @@ async function checkStudio(){
  await previewOrder(txtOrder)
  assert($('orderApply').disabled,'重复导入相同的 TXT 仍然提示移动')
  $('orderCancel').click()
- await previewOrder(new File(['南岸来信 - 末班渡轮\n折返线 - 凌晨一点'],'原顺序.txt'))
+ await previewOrder(new File(['别名 - 末班渡轮\n折返线 - 凌晨一点'],'原顺序.txt'))
+ pairButton().click()
+ $('pairList').querySelector('button').click()
+ assert(!$('orderApply').disabled&&$('orderRows').children[1].textContent.includes('手动 · 第 1 行'),'手动配对没有启用排序')
  $('orderApply').click()
  await until(()=>clip?.key===key(current())&&clip.audio.data[0].length===26*48000,'还原顺序后未恢复片头音频')
  console.log('Checked TXT order preview, cancellation, drop, persistence and intro reassignment')

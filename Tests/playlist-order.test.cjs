@@ -1,9 +1,41 @@
 'use strict'
 const test=require('node:test'),assert=require('node:assert/strict')
-const {plan,read}=require('../src/playlist-order.js')
+const {plan,read,pair,candidates}=require('../src/playlist-order.js')
 const fs=require('node:fs'),path=require('node:path')
 const sample=fs.readFileSync(path.join(__dirname,'playlist-order.txt'),'utf8').trim()
 const track=(artist,title)=>({artist,title})
+test('手动配对按 TXT 原行号混排，允许更换、解除和未勾选曲目，不改动自动匹配',()=>{
+ const songs=[track('A','一'),track('B','二'),track('C','三'),{...track('D','四'),enabled:false},track('E','五')]
+ const base=plan(songs,'别名 - 四\n\nC - 三\n无分隔符\nA - 一')
+ const choices=new Map([[4,1],[1,3]])
+ const result=pair(base,choices)
+ assert.deepEqual(result.order,[3,2,1,0,4])
+ assert.deepEqual(result.matches.map(m=>m.number),[1,3,4,5])
+ assert.equal(result.skipped.length,0);assert.equal(result.moved,4)
+ choices.set(1,4)
+ assert.deepEqual(pair(base,choices).order,[4,2,1,3,0])
+ choices.clear()
+ assert.deepEqual(pair(base,choices),base)
+ for(const index of [-1,2,5,1.5])assert.throws(()=>pair(base,new Map([[1,index]])),/尚未配对/)
+ assert.throws(()=>pair(base,new Map([[1,3],[4,3]])),/尚未配对/)
+})
+test('从零匹配起步，按歌名优先展示并支持搜索文件、音乐家和专辑',()=>{
+ const songs=[track('甲','第一首'),{...track('サカナクション','怪獣'),album:'Demo',file:'/music/sakanaction - 怪獣.ogg'},track('乙','第三首')]
+ const base=plan(songs,'sakanaction - 怪獣\n没有找到')
+ assert.equal(base.matches.length,0)
+ assert.deepEqual(candidates(songs,[],base.skipped[0]),[1,0,2])
+ assert.deepEqual(candidates(songs,[],base.skipped[0],'ＳＡＫＡＮＡ Demo .ogg'),[1])
+ const first=pair(base,new Map([[1,1]]))
+ assert.deepEqual(candidates(songs,first.matches,base.skipped[1]),[0,2])
+ assert.deepEqual(candidates(songs,first.matches,base.skipped[0],'サカナ'),[1])
+ assert.deepEqual(pair(base,new Map([[1,1],[2,0]])).order,[1,0,2])
+})
+test('同名副本可以指定原序号，重复行和不唯一的署名都能手动配对',()=>{
+ const songs=[track('A','X'),track('B','Y'),track('B','Y'),track('C / D','Z'),track('C / E','Z')]
+ const base=plan(songs,'A - X\nC - Z\nA - X')
+ assert.deepEqual(base.skipped.map(r=>r.reason),['匹配不唯一','重复条目'])
+ assert.deepEqual(pair(base,new Map([[2,4],[3,2]])).order,[0,1,4,3,2])
+})
 test('15 首混合语种歌单，支持 Windows 换行、括号别名、多人署名和版本名',async()=>{
  const songs=sample.split('\n').map(s=>track(...s.split(' - ')))
  songs[1].artist='海豚刑警'

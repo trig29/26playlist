@@ -111,12 +111,19 @@
 </dialog>
 <dialog id="orderDialog" aria-labelledby="orderHeading">
  <div class="row"><h2 id="orderHeading">按 TXT 排序</h2><div class="space"></div><span id="orderFilename" class="weak"></span></div>
- <p id="orderSummary"></p>
+ <p id="orderSummary" aria-live="polite"></p>
  <div id="orderPreview">
   <div id="orderIssues"></div>
   <div id="orderRows"></div>
  </div>
  <div class="row batchFoot"><span id="orderHint" class="weak"></span><div class="space"></div><button id="orderCancel">取消</button><button id="orderApply" class="cta">应用排序</button></div>
+</dialog>
+<dialog id="pairDialog" aria-labelledby="pairHeading">
+ <div class="row"><h2 id="pairHeading">手动配对</h2><div class="space"></div><button id="pairCancel">返回</button></div>
+ <p id="pairLine"></p>
+ <input id="pairSearch" aria-label="搜索歌单曲目" placeholder="搜索歌名、音乐家、专辑或文件名" autocomplete="off" autofocus>
+ <div id="pairCount" class="weak" role="status"></div>
+ <div id="pairList"></div>
 </dialog>
 <dialog id="metaDialog" aria-labelledby="metaHeading">
  <div class="row"><h2 id="metaHeading">匹配歌曲资料</h2><span class="provider">风格需手动勾选</span><div class="space"></div><button id="metaClose" aria-label="关闭">×</button></div>

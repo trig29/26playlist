@@ -209,3 +209,24 @@ dialog{width:450px;color:var(--white);background:#1c2427;border:1px solid #45505
 .orderRow small:last-child{text-align:right}
 .orderHead{position:sticky;top:0;background:#20292d}
 .moved .orderIndex{color:var(--accent)}
+#orderDialog{width:min(740px,92vw)}
+.orderRow.pairRow{grid-template-columns:68px minmax(0,1fr) 116px}
+.pairRow small span{display:block;margin-top:2px}
+.pairRow .row{justify-content:flex-end;gap:6px}
+.pairRow button{padding:5px 9px;font-size:12px}
+.pairStart,.orderRow .paired{color:var(--accent)}
+.pairRow div.paired{font-size:12px;margin-top:4px}
+.pairMore{margin:10px 16px}
+#pairDialog{width:min(590px,90vw)}
+#pairHeading{font-size:17px}
+#pairLine{font-size:15px;color:var(--white);max-height:12vh;overflow:auto;user-select:text}
+#pairSearch{padding:10px 12px}
+#pairCount{font-size:12px;margin:14px 0 8px}
+#pairList{max-height:44vh;overflow:auto;border-radius:10px;background:#13191c;border:1px solid var(--line)}
+#pairList p{padding:4px 14px}
+.pairOption{width:100%;display:grid;grid-template-columns:30px minmax(0,1fr) 56px;text-align:left;padding:11px 14px;gap:8px;border:0;border-radius:0;background:transparent}
+.pairOption+.pairOption{border-top:1px solid var(--line)}
+.pairOption:hover,.pairOption[aria-pressed=true]{background:#223930}
+.pairOption:focus-visible{outline-offset:-3px}
+.pairOption small,.pairOption .pairFile{color:var(--soft);font-size:12px}
+.pairOption small:last-child{color:var(--accent);text-align:right}
