@@ -85,8 +85,8 @@
      <div class="tagField"><div class="row"><label for="genre">音乐风格</label><button id="openRYM" title="在默认浏览器中用音乐家和专辑名搜索 Rate Your Music">RYM ↗</button></div><input id="genre" maxlength="80" placeholder="手填或粘贴风格"></div>
      <div class="row assets"><button id="art">换封面</button><button id="relink">定位音频</button></div>
     </div>
-    <div class="comment"><div class="row"><label for="note">个人乐评</label><div class="space"></div><span id="count"></span></div>
-     <textarea id="note" placeholder="写下你想分享的那一刻…"></textarea>
+    <div class="comment"><div class="row"><label for="note">个人乐评</label><span class="tip" id="pageHint">空一行换页</span><div class="space"></div><span id="count"></span></div>
+     <textarea id="note" aria-describedby="pageHint" placeholder="写下你想分享的那一刻…"></textarea>
      <div class="row"><div id="pagebuttons"></div><span id="reading"></span></div>
     </div>
    </div>

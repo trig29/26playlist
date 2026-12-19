@@ -219,7 +219,7 @@ function rebuild(){
  $('overflow').hidden=!issues.length
  $('overflow').textContent=issues.length?'排版空间不足，请调整「'+issues.join('、')+'」后再导出。':''
  refreshLyrics()
- const n=chars(s.note).length
+ const n=Layout.reviewLength(s.note)
  $('count').textContent=n+' / 380 字 · '+Number((n/s.duration).toFixed(1))+' 字/秒'
  $('count').classList.toggle('error',n>380)
  $('pagebuttons').replaceChildren()
@@ -692,7 +692,7 @@ async function exportVideo(single=false){
   const issues=preflight(track,p,s.enabled?all.length:list.length).layout.issues
   if(issues.length)throw Error('第 '+(p.tracks.indexOf(s)+1)+' 首《'+s.title+'》的'+issues.join('、')+'超出排版空间，请调整后导出。')
   if(s.missing)throw Error(s.title+' 缺少音频，请重新定位')
-  if(chars(s.note).length>380)throw Error(s.title+' 的乐评超过 380 字，请先删减')
+  if(Layout.reviewLength(s.note)>380)throw Error(s.title+' 的乐评超过 380 字，请先删减')
   return {track,source:single?track:s,span:single?Timeline.span(track,p,[]):part}
  })
  pause();busy=true
@@ -1152,6 +1152,19 @@ async function checkStudio(){
  moveTrack(0,2)
  assert(current().id===first&&project.tracks[2].id===first,'排序改变选中曲目')
  moveTrack(2,0)
+ const originalNote=current().note
+ const writeNote=value=>{
+  $('note').value=value
+  $('note').dispatchEvent(new Event('input'))
+ }
+ writeNote('前半\n两行\n\n后半一行')
+ assert(active.pages.length===2&&active.pages[0].rows.join('|')==='前半|两行','乐评换行和手动分页冲突')
+ assert($('count').textContent.startsWith('8 / 380')&&$('pagebuttons').children.length===2,'分页计数错误')
+ $('pagebuttons').children[1].click()
+ assert(position===10&&$('pagebuttons').children[1].classList.contains('active')&&active.pages[1].rows[0]==='后半一行','手动分页定位错误')
+ writeNote('前半\n两行\n后半一行')
+ assert(active.pages.length===1&&active.pages[0].rows.length===3,'删除空行未合并乐评页')
+ writeNote(originalNote)
  $('pagebuttons').children[2].click()
  assert(position===10&&+$('seek').value===10,'乐评页定位失败 '+position)
  await play()

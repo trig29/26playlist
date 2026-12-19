@@ -150,11 +150,68 @@ const Layout=(()=>{
   const yArtist=top+th+Math.max(10,Math.min(28,(free-(top-170))*.44))
   return {issues,meta,title,artist,header,by,top,yArtist,yMeta:500-meta.height}
  }
+ function reviewLines(g,str,width){
+  const result=[]
+  for(const paragraph of spacing(str).split('\n')){
+   const a=clusters(paragraph)
+   if(!a.length)result.push('')
+   for(let i=0;i<a.length;){
+    let j=i+1,cut=0
+    while(j<=a.length&&g.measureText(a.slice(i,j).join('')).width<=width){
+     if(canBreak(a[j-1],a[j]))cut=j
+     j++
+    }
+    const end=j>a.length?a.length:cut||Math.max(i+1,j-1)
+    result.push(a.slice(i,end).join('').trim());i=end
+   }
+  }
+  return result
+ }
+ function reviewLength(note){
+  return Array.from(note.replace(/^[^\S\r\n]+$/gm,'').replace(/[\r\n]/g,'')).length
+ }
+ function paginateSection(g,section,result){
+  const src=clusters(section)
+  while(src.length){
+   const rest=src.join('').trim()
+   if(!rest)break
+   if(reviewLines(g,rest,992).length<=5){result.push(rest);break}
+   const target=Math.round(src.length/Math.max(2,Math.ceil(src.length/95)))
+   let best=-1,cost=Infinity
+   for(let i=1;i<=Math.min(110,src.length-1);i++){
+    const c=Math.abs(target-i)+(/[。！？.!?…\n]/.test(src[i-1])?0:/[，；,、]/.test(src[i-1])?6:15)+(/[。，！？、”’）]/.test(src[i])?28:0)
+    if(c<cost&&canBreak(src[i-1],src[i])&&reviewLines(g,src.slice(0,i).join('').trim(),992).length<=5){cost=c;best=i}
+   }
+   if(best<0){
+    best=Math.min(95,src.length)
+    while(best>1&&reviewLines(g,src.slice(0,best).join(''),992).length>5)best--
+   }
+   const page=src.splice(0,best).join('').trim()
+   if(page)result.push(page)
+  }
+ }
+ function reviewPages(g,note,seconds){
+  type(g,40)
+  const result=[]
+  // Each blank line ends a section. Automatic breaks stay within that section.
+  for(const section of note.replace(/\r\n?/g,'\n').split(/\n(?:[^\S\n]*\n)+/)){
+   if(section.trim())paginateSection(g,section.trim(),result)
+  }
+  if(!result.length)result.push('')
+  const counts=result.map(reviewLength)
+  const total=counts.reduce((sum,n)=>sum+n,0)||1
+  let pos=0
+  return result.map((page,i)=>{
+   const start=seconds*pos/total
+   pos+=counts[i]
+   return {start,end:i===result.length-1?seconds:seconds*pos/total,rows:reviewLines(g,page,992)}
+  })
+ }
  function copyright(project){
   const owner=project.author?.trim()||project.introName?.trim()||'My'
   const year=project.title?.match(/(?<!\d)(?:19|20)\d{2}(?!\d)/)?.[0]||'2026'
   return owner+' Playlist © '+year
  }
- return {compute,spacing,clusters,canBreak,fit,sizes,type,copyright}
+ return {compute,reviewLength,reviewPages,spacing,clusters,canBreak,fit,sizes,type,copyright}
 })()
 if(typeof module!=='undefined')module.exports=Layout

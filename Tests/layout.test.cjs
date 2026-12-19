@@ -58,3 +58,33 @@ test('多个风格优先在完整风格之间换行，分隔点不留在行首�
   assert(run.widths.every(width=>width+caption<=w))
  }
 })
+test('乐评单次回车换行，空行强制换页，时长按正文分配',()=>{
+ const note='甲\n乙\n\n丙丁戊己\n\n庚辛'
+ const pages=Layout.reviewPages(g,note,20)
+ assert.deepEqual(pages,[
+  {start:0,end:5,rows:['甲','乙']},
+  {start:5,end:15,rows:['丙丁戊己']},
+  {start:15,end:20,rows:['庚辛']}
+ ])
+ assert.equal(Layout.reviewLength(note),8)
+})
+test('首尾、连续和含空格的空行不会生成空白页，兼容粘贴的不同换行符',()=>{
+ const note='\r\n甲\r\n \t\r\n\r\n乙\r\r丙\n\n'
+ assert.deepEqual(Layout.reviewPages(g,note,19.3),Layout.reviewPages(g,'甲\n\n乙\n\n丙',19.3))
+ assert.equal(Layout.reviewLength(note),3)
+ assert.deepEqual(Layout.reviewPages(g,'\n \n\n',15),[{start:0,end:15,rows:['']}])
+})
+test('超长段落在手动分页范围内自动续页，380 字正文不因空行超限',()=>{
+ const note='春'.repeat(189)+'\n\n夏秋\n\n'+'冬'.repeat(189)
+ const pages=Layout.reviewPages(g,note,19.3)
+ assert.equal(Layout.reviewLength(note),380)
+ assert.equal(pages.length,5)
+ assert.deepEqual(pages[2].rows,['夏秋'])
+ assert.equal(pages.flatMap(p=>p.rows).join(''),note.replaceAll('\n',''))
+ assert.equal(pages.at(-1).end,19.3)
+ pages.forEach((p,i)=>{
+  assert.equal(p.start,i?pages[i-1].end:0)
+  assert(p.end>p.start&&p.rows.length<=5)
+  assert(p.rows.every(line=>g.measureText(line).width<=992))
+ })
+})

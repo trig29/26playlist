@@ -84,51 +84,7 @@ function digits(g,str,x,y,size,color,weight=500,right=false){
  g.restore()
  return width
 }
-function lines(g,str,width){
- const result=[]
- for(const paragraph of Layout.spacing(str).split('\n')){
-  const a=Layout.clusters(paragraph)
-  if(!a.length)result.push('')
-  for(let i=0;i<a.length;){
-   let j=i+1,cut=0
-   while(j<=a.length&&g.measureText(a.slice(i,j).join('')).width<=width){
-    if(Layout.canBreak(a[j-1],a[j]))cut=j
-    j++
-   }
-   const end=j>a.length?a.length:cut||Math.max(i+1,j-1)
-   result.push(a.slice(i,end).join('').trim());i=end
-  }
- }
- return result
-}
 function circle(g,x,y,r,color){g.fillStyle=color;g.beginPath();g.arc(x,y,r,0,TAU);g.fill()}
-function pagesFor(g,note,seconds){
- font(g,40)
- const src=Layout.clusters(note.trim().replace(/\r/g,'').replace(/\n{2,}/g,'\n'))
- const result=[]
- while(src.length){
-  const rest=src.join('')
-  if(lines(g,rest,992).length<=5){result.push(rest);break}
-  const target=Math.round(src.length/Math.max(2,Math.ceil(src.length/95)))
-  let best=-1,cost=Infinity
-  for(let i=1;i<=Math.min(110,src.length-1);i++){
-   const c=Math.abs(target-i)+(/[。！？.!?…\n]/.test(src[i-1])?0:/[，；,、]/.test(src[i-1])?6:15)+(/[。，！？、”’）]/.test(src[i])?28:0)
-   if(c<cost&&Layout.canBreak(src[i-1],src[i])&&lines(g,src.slice(0,i).join('').trim(),992).length<=5){cost=c;best=i}
-  }
-  if(best<0){
-   best=Math.min(95,src.length)
-   while(best>1&&lines(g,src.slice(0,best).join(''),992).length>5)best--
-  }
-  result.push(src.splice(0,best).join(''))
- }
- if(!result.length)result.push('')
- let pos=0
- const total=result.reduce((n,row)=>n+chars(row).length,0)||1
- return result.map((row,i)=>{
-  const start=seconds*pos/total;pos+=chars(row).length
-  return {start,end:i===result.length-1?seconds:seconds*pos/total,rows:lines(g,row.trim(),992)}
- })
-}
 function fallback(s){
  const c=canvas(840,840),g=c.getContext('2d'),hue=[...s.title].reduce((n,c)=>n+c.codePointAt(0),175)%360
  const gradient=g.createLinearGradient(0,0,840,840);gradient.addColorStop(0,'hsl('+hue+' 50% 57%)');gradient.addColorStop(1,'hsl('+(hue+60)+' 54% 17%)')
@@ -476,7 +432,7 @@ function prepareLyrics(g,track,issues){
 
 // Stagger the line handoffs around the original page boundary. Each row
 // has only one text layer at a time, even during scrubbing and export.
-function reviewFrame(g,pages,i,t,playing,accent,out){
+function reviewFrame(g,pages,i,t,playing,accent,out,enterTime){
  const p=pages[i]
  let a=i,b=i,phase=0
  if(playing&&pages.length>1){
@@ -502,7 +458,7 @@ function reviewFrame(g,pages,i,t,playing,accent,out){
   const state=a===b?null:Motion.reviewLine(phase,n,count)
   const row=pages[state?.incoming?b:a].rows[n]
   if(!row)continue
-  g.globalAlpha=out*(state?.opacity??1)*(playing&&a===0?ease((t-.55)/.65):1)
+  g.globalAlpha=out*(state?.opacity??1)*(playing&&a===0?ease((enterTime-.55)/.65):1)
   text(g,row,816,590+n*64+(state?.dy??0),40,'#fffdf7',400)
  }
 }
@@ -531,7 +487,7 @@ function grain(g,strength){
 }
 function scene(s,project,art,audio,idx,total,part={head:0,tail:0}){
  const small=canvas(192,108),bg=small.getContext('2d'),temp=canvas(1,1).getContext('2d')
- const pages=pagesFor(temp,s.note,s.duration),palette=sampleCover(art),accent=palette[4]
+ const pages=Layout.reviewPages(temp,s.note,s.duration),palette=sampleCover(art),accent=palette[4]
  const skin={palette,seed:chars(s.id).reduce((a,x)=>a+x.charCodeAt(0),0)%100}
  const {layout,lyrics}=preflight(s,project,total)
  const wordmark=makeWordmark(temp,layout,project)
@@ -660,9 +616,11 @@ function scene(s,project,art,audio,idx,total,part={head:0,tail:0}){
    })
    g.restore()
   }
-  g.globalAlpha=enter.meta*out
+  // A short opening page still needs to appear before its first handoff.
+  const enterTime=playing?t/Math.min(1,pages[0].end/2.1):Infinity
+  g.globalAlpha=Motion.info(enterTime).meta*out
   g.translate(0,12*(1-g.globalAlpha))
-  reviewFrame(g,pages,i,t,playing,accent,g.globalAlpha)
+  reviewFrame(g,pages,i,t,playing,accent,g.globalAlpha,enterTime)
   g.restore()
   // When the large sleeve rises, reveal lyrics only once the first row clears it.
   lyrics?.draw(g,t,playing,out,from?.pose.side>pose.side ? .54 : .2)
