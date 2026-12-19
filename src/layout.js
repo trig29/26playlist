@@ -69,12 +69,31 @@ const Layout=(()=>{
   const plain=fit(g,str,w,weight,one,two)
   return plain&&{...plain,badge,gap,below:true,height:plain.height+badge.h+6}
  }
+ function genreLines(g,value,w,one){
+  const single=fit(g,value,w,500,one)
+  if(single)return single
+  const parts=spacing(value).split(' · ')
+  // Wrap between styles and suppress the separator at the line break.
+  for(const size of sizes(26,20)){
+   type(g,size,500)
+   let best=null
+   for(let i=1;i<parts.length;i++){
+    const rows=[parts.slice(0,i).join(' · '),parts.slice(i).join(' · ')]
+    const widths=rows.map(row=>metric(g,row))
+    if(Math.max(...widths)<=w&&(!best||Math.max(...widths)<Math.max(...best.widths)))
+     best={rows,widths,size,weight:500,height:Math.ceil(2.32*size)}
+   }
+   if(best)return best
+  }
+  return null
+ }
  function fields(g,s,tag,issues){
   const data=[['专辑',s.album||(tag?'未填写专辑':'')],['发行日期',s.date],['音乐风格',s.genre]].filter(f=>f[1])
   if(!data.length)return {rows:[],height:0}
   function field(label,value,w,compact=false){
    const one=sizes(compact?28:36,compact?20:28)
-   const run=label==='专辑'?tagged(g,value,w,500,one,sizes(26,20),tag,14):fit(g,value,w,500,one,sizes(26,20),0,label==='发行日期')
+   const run=label==='专辑'?tagged(g,value,w,500,one,sizes(26,20),tag,14):
+    label==='音乐风格'&&value.includes(' · ')?genreLines(g,value,w,one):fit(g,value,w,500,one,sizes(26,20),0,label==='发行日期')
    return run&&{label,run,w}
   }
   // Reserve minimum widths for date and genre before growing the album.
@@ -92,9 +111,11 @@ const Layout=(()=>{
   }
   if(best)return {rows:[best],height:Math.max(88,38+Math.max(...best.map(f=>f.run.height)))}
   // Two compact rows with inline captions keep the review baseline fixed.
-  const groups=data.length>1?[data.slice(0,1),data.slice(1)]:[data]
+  const separate=s.genre?.includes(' · ')&&data.length===3&&field('专辑',s.album||'未填写专辑',588,true)&&field('发行日期',s.date,210,true)
+  const groups=separate?[data.slice(0,2),data.slice(2)]:data.length>1?[data.slice(0,1),data.slice(1)]:[data]
   const rows=groups.map(group=>group.map(([label,value])=>{
-   const span=(1000-32*(group.length-1))/group.length,caption=label==='专辑'?64:106
+   const span=separate&&group.length===2?(label==='专辑'?652:316):(1000-32*(group.length-1))/group.length
+   const caption=label==='专辑'?64:106
    const f=field(label,value,span-caption,true)
    if(!f){issues.push(label);return null}
    return {...f,w:span,caption}

@@ -1,6 +1,6 @@
 'use strict'
 const MatchState=(()=>{
- const fields={lyrics:'歌词',date:'日期',genre:'风格',art:'封面'}
+ const fields={lyrics:'歌词',date:'日期',art:'封面'}
  const identity=s=>JSON.stringify([s.title.trim(),s.artist.trim(),s.album.trim(),s.seconds])
  const missing=s=>Object.keys(fields).filter(k=>k==='lyrics'?!s.lyrics:!s[k]?.trim())
  function state(s){

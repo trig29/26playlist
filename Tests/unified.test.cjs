@@ -72,7 +72,7 @@ test('一次补齐多个缺项，保留已有数据。无结果只显式重试�
  const params={...opts,lyrics:async(s,retry)=>{log.push(['l',retry]);s.lyrics={name:'中译'}},
   metadata:async(s,retry,keys)=>{log.push(['m',retry]);s.date='自动';s.genre='Jazz';return {reason:'无图',sources:['测试']}}}
  await run([a,b,c],params)
- assert.equal(a.date,'手动');assert.equal(a.genre,'Jazz');assert.equal(a.lyrics.name,'中译')
+ assert.equal(a.date,'手动');assert.equal(a.genre,'');assert.equal(a.lyrics.name,'中译')
  assert.ok(b.lyrics.hidden);assert.equal(b.date,'自动');assert.equal(c.genre,'')
  assert.equal(log.length,3)
  const loaded=structuredClone(a)
@@ -92,9 +92,10 @@ test('一项失败不阻塞另一项，取消时丢弃当前歌曲的迟到结�
 })
 test('旧工程的歌词核对记录不阻止首次补全资料',()=>{
  const s={...song(),lyrics:{hidden:true},lyricReview:{checked:true}}
- assert.deepEqual(todo(s),['date','genre','art'])
+ assert.deepEqual(todo(s),['date','art'])
  assert.ok(!state(s).checked)
- Object.assign(s,{date:'2026',genre:'Pop',art:'cover'})
+ Object.assign(s,{date:'2026',art:'cover'})
+ assert.deepEqual(todo(s,true),[])
  assert.ok(state(s).checked)
 })
 test('缺失缓存时从核对页打开候选不联网，明确重试后才请求',async t=>{

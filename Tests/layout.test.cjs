@@ -48,3 +48,13 @@ test('四首展示样片可复现，含静音、弱音和渐强段落',async()=>
  const info=await media.probe(media.resolve(s.file))
  assert.equal(Number(info.format.duration),s.seconds)
 })
+test('多个风格优先在完整风格之间换行，分隔点不留在行首或行末',()=>{
+ for(const names of [['Dream Pop','Shoegaze','Indie Pop'],['Contemporary R&B','Alternative Dance','Neo-Psychedelia']]){
+  const genre=names.join(' · ')
+  const {issues,meta}=Layout.compute(g,{title:'试音',artist:'歌手',album:'专辑名称',date:'2026.04.17',genre},{title:'歌单'},4)
+  assert.deepEqual(issues,[])
+  const {run,w,caption=0}=meta.rows.flat().find(f=>f.label==='音乐风格')
+  assert.deepEqual(run.rows.flatMap(s=>s.split(' · ')),names)
+  assert(run.widths.every(width=>width+caption<=w))
+ }
+})

@@ -111,7 +111,7 @@ async function inspect(p){
   const file=resolve(p),info=await probe(file),audio=info.streams.find(x=>x.codec_type==='audio')
   const seconds=Number(audio?.duration||info.format.duration)
   if(!audio||!Number.isFinite(seconds)||seconds<15)throw Error('没有可用的音频或时长不足 15 秒')
-  let {title,artist,album,date,genre}=metadata(info,audio)
+  let {title,artist,album,date}=metadata(info,audio)
   const stem=path.parse(file).name
   // Only infer an artist from an untagged, explicitly delimited filename.
   if(!title&&!artist){
@@ -119,7 +119,7 @@ async function inspect(p){
     if(pair&&!/^\d+$/.test(pair[1])){artist=pair[1].trim();title=pair[2].trim()}
   }
   const art=await localCover(file,info)
-  return {id:randomUUID(),file:p,seconds,lyrics:await sidecar(file),title:title||stem,artist,album,date,genre,art,note:'',start:0,duration:Math.min(20,Timeline.floorStep(seconds)),enabled:true}
+  return {id:randomUUID(),file:p,seconds,lyrics:await sidecar(file),title:title||stem,artist,album,date,genre:'',art,note:'',start:0,duration:Math.min(20,Timeline.floorStep(seconds)),enabled:true}
 }
 async function demos(){
   const names=[['末班渡轮','南岸来信','离岸以后','2026.04.17','Dream Pop'],['Side B','June Arcade','Turn It Over','2024.08.02','Indie Rock'],['凌晨一点','折返线','夜间公路','2025.11.21','Ambient'],

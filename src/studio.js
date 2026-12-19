@@ -438,6 +438,24 @@ for(const [id,k] of Object.entries(fields))$(id).oninput=()=>{
  changed();if(k!=='note')queue()
  rebuild()
 }
+on('openRYM',()=>{
+ const s=current()
+ if(s)return api('openRYM',s.artist,s.album)
+})
+$('genre').onpaste=e=>{
+ const input=e.currentTarget,raw=e.clipboardData.getData('text/plain')
+ const text=raw.split(/[,，、;；\r\n\t]+/).map(s=>s.trim()).filter(Boolean).join(' · ')
+ const {selectionStart:start,selectionEnd:end}=input
+ if(input.value.length-(end-start)+text.length>input.maxLength){
+  e.preventDefault()
+  return notify('风格总长不能超过 80 字，请缩短后再粘贴。')
+ }
+ if(text===raw)return
+ e.preventDefault()
+ if(!text)return
+ input.setRangeText(text,start,end,'end')
+ input.dispatchEvent(new Event('input',{bubbles:true}))
+}
 const presets=[
  {text:'Best Album Pick',color:'#ffda89'},{text:'Best Track Pick',color:'#a9ebcf'},
  {text:'On Repeat',color:'#ffc2b5'},{text:'Hidden Gem',color:'#cfc0ff'},
@@ -584,7 +602,7 @@ on('relink',async()=>{
  delete s.matchReview;delete s.lyricReview
  Object.assign(s,{file,seconds:info.seconds,missing:false});s.duration=Math.min(s.duration,Timeline.floorStep(s.seconds))
  s.start=Math.min(s.start,Timeline.floorStep(s.seconds-s.duration));if(!s.art)s.art=info.art
- for(const k of ['date','genre'])if(!s[k].trim())s[k]=info[k]
+ if(!s.date.trim())s.date=info.date
  changed();await select(s.id)
 })
 on('less',()=>trim(current().start-.1))
@@ -973,6 +991,20 @@ async function checkStudio(){
  field('genre').click();$('metaApply').click()
  await until(()=>!$('metaDialog').open&&ferry.genre==='Alternative'&&clip,'单独更改风格失败')
  assert(ferry.date==='2026.04.17'&&$('genre').value==='Alternative','未勾选的资料被改写')
+ const searchURL=new URL(await $('openRYM').onclick())
+ assert(searchURL.searchParams.get('searchterm')===ferry.artist+' '+ferry.album,'RYM 搜索词与当前专辑不符')
+ const multi='Dream Pop · Shoegaze · Indie Pop · Noise Pop'
+ const pasteGenres=value=>{
+  const data=new DataTransfer()
+  data.setData('text/plain',value)
+  $('genre').select()
+  $('genre').dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,cancelable:true}))
+ }
+ pasteGenres('Dream Pop, Shoegaze，Indie Pop\nNoise Pop')
+ assert(ferry.genre===multi&&$('genre').value===multi&&!active.layout.issues.length,'多风格粘贴或排版错误')
+ pasteGenres('Shoegaze,'+'a'.repeat(80))
+ assert(ferry.genre===multi,'超长粘贴覆盖了已有风格')
+ $('genre').blur()
  $('reviewNext').click()
  await until(()=>current()===hiddenSong&&!playing&&clip,'未切换到下一首待核对曲目')
  $('reviewNext').click()
@@ -982,7 +1014,7 @@ async function checkStudio(){
  edit(0,'手动补译');$('saveTranslation').click()
  await api('qaSave',project)
  await replace(await api('qaOpen'),true)
- assert(current().art===ferry.art&&current().genre==='Alternative'&&current().date==='2026.04.17','离线重开未保留资料')
+ assert(current().art===ferry.art&&current().genre===multi&&current().date==='2026.04.17','离线重开未保留资料')
  assert(current().matchReview.checked&&project.tracks[2].lyrics.cues[0].sub==='手动补译'&&$('batchReview').textContent.includes('2'),'核对进度或译文未保存')
  assert($('batchStart').hidden,'重开工程误将已匹配的缺项视作新任务')
  $('batchReview').click()
@@ -999,8 +1031,13 @@ async function checkStudio(){
  project.tracks.push(extra);await select(extra.id)
  assert($('batchStart').textContent.includes('1 首'),'追加歌曲时重复查询旧曲目')
  $('reviewFill').click()
- await until(()=>extra.genre==='Alternative'&&!$('batch').open&&clip,'详情单曲补缺或歌曲风格优先级错误')
- assert(extra.art===ferry.art,'单曲补缺未恢复缓存封面')
+ await until(()=>extra.art===ferry.art&&!$('batch').open&&clip,'单曲补缺未恢复缓存封面')
+ assert(!extra.genre&&$('reviewFill').hidden&&$('batchStart').hidden,'风格为空时不应自动写入或提示补缺')
+ $('metaStart').click()
+ await until(()=>$('metaDialog').open&&field('genre')&&!field('genre').disabled,'无法手选 Deezer 风格')
+ assert(!field('genre').checked,'空白风格默认应不勾选')
+ field('genre').click();$('metaApply').click()
+ await until(()=>!$('metaDialog').open&&extra.genre==='Dream Pop'&&clip,'手选 Deezer 风格失败')
  await replace(beforeBatch,true)
  console.log('Checked unified matching, stop/resume, cached versions, downloads, direct review, manual edits and offline reopen')
  const dragWave=async(id,delta)=>{

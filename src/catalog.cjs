@@ -8,6 +8,14 @@ const date=s=>/^\d{4}-\d\d-\d\d/.test(s)&&s.slice(0,4)!=='0000'?s.slice(0,10).re
 const chinaDate=ms=>Number.isSafeInteger(ms)&&ms!==0&&Math.abs(ms)<8640000000000000-28800000?date(new Date(ms+28800000).toISOString()):''
 const albumKey=s=>norm(text(s).replace(/\s+-\s+(Single|EP)$/i,''))
 const sameAlbum=(a,b)=>!!albumKey(a)&&albumKey(a)===albumKey(b)
+function rymURL(artist,album){
+ const title=text(album)
+ if(!title)throw Error('请先填写专辑名，再到 RYM 搜索。')
+ const url=new URL('https://rateyourmusic.com/search')
+ url.searchParams.set('searchterm',[text(artist),title].filter(Boolean).join(' '))
+ url.searchParams.set('searchtype','l')
+ return url.href
+}
 function rank(rows,q){
  for(const row of rows){
   row.sameAlbum=sameAlbum(row.album,q.album)
@@ -155,4 +163,4 @@ function client(request=fetch,disk){
  }
  return {search,detail,cancel}
 }
-module.exports={client,rank,coverURL}
+module.exports={client,rank,coverURL,rymURL}

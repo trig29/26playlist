@@ -60,7 +60,7 @@ function setupBatch(){
   const l=add(detail,'b',s.lyrics?'found':'unmatched',describe(s))
   l.title=[s.lyrics?.name,...(s.lyricReview?.failed||[]).map(n=>n+' 暂不可用')].filter(Boolean).join(' · ')
   const text=metadata(s)
-  const sub=add(detail,'small',text==='资料齐全'?'':'unmatched',text==='资料齐全'?[s.date,s.genre,'有封面'].join(' · '):text)
+  const sub=add(detail,'small',text==='资料齐全'?'':'unmatched',text==='资料齐全'?[s.date,s.genre,'有封面'].filter(Boolean).join(' · '):text)
   sub.title=[text,...(info.sources||[]),text!=='资料齐全'&&info.reason].filter(Boolean).join(' · ')
   if(!task){
    add(item,'span','checkStatus',pending(s)?'待核对':'已核对')
@@ -99,7 +99,7 @@ function setupBatch(){
   const bar=$('batchProgress')
   bar.value=0;bar.max=tracks.length
   $('batchHeading').textContent=retry?'正在重新匹配缺项':'正在补全歌词和资料'
-  $('batchNote').textContent='保留已有歌词、日期、风格和封面。优先选择含中文译文的同步歌词。'
+  $('batchNote').textContent='只补缺失的歌词、日期和封面。优先选择含中文译文的同步歌词。'
   $('batchHint').textContent='停止后保留已完成的曲目。'
   const rows=tracks.map((s,i)=>{
    const slot=row(s,i)

@@ -26,7 +26,7 @@
   </section>
   <div class="row queueHead"><h2>曲目</h2><span id="summary"></span><div class="space"></div><button id="add" class="mint">＋ 导入音乐</button></div>
   <div class="row" id="batchBar" hidden>
-   <button id="batchStart" title="一键补全所有未核对曲目中尚未匹配的歌词、日期、风格和封面。在线查询仅使用歌名和音乐家。">一键补全</button>
+   <button id="batchStart" title="一键补全所有未核对曲目中尚未匹配的歌词、日期和封面。在线查询仅使用歌名和音乐家。">一键补全</button>
    <button id="batchReview">核对结果</button>
   </div>
   <div id="queue"></div>
@@ -82,7 +82,7 @@
     <div class="metadata">
      <div class="tagField"><div class="row"><label for="song">歌名</label><button id="titleTag" aria-label="编辑歌名标签"></button></div><input id="song" maxlength="120"></div><label>音乐家<input id="artist" maxlength="120"></label>
      <div class="tagField"><div class="row"><label for="album">专辑</label><button id="albumTag" aria-label="编辑专辑标签"></button></div><input id="album" maxlength="120"></div><label>发行日期<input id="date" maxlength="36"></label>
-     <label>音乐风格<input id="genre" maxlength="80"></label>
+     <div class="tagField"><div class="row"><label for="genre">音乐风格</label><button id="openRYM" title="在默认浏览器中用音乐家和专辑名搜索 Rate Your Music">RYM ↗</button></div><input id="genre" maxlength="80" placeholder="手填或粘贴风格"></div>
      <div class="row assets"><button id="art">换封面</button><button id="relink">定位音频</button></div>
     </div>
     <div class="comment"><div class="row"><label for="note">个人乐评</label><div class="space"></div><span id="count"></span></div>
@@ -95,7 +95,7 @@
 </main>
 <div id="notice" role="status" hidden></div>
 <dialog id="metaDialog" aria-labelledby="metaHeading">
- <div class="row"><h2 id="metaHeading">匹配歌曲资料</h2><span class="provider">默认只补缺失项</span><div class="space"></div><button id="metaClose" aria-label="关闭">×</button></div>
+ <div class="row"><h2 id="metaHeading">匹配歌曲资料</h2><span class="provider">风格需手动勾选</span><div class="space"></div><button id="metaClose" aria-label="关闭">×</button></div>
  <form id="metaForm"><label>歌名<input id="metaTitle" maxlength="120" required></label><label>音乐家<input id="metaArtist" maxlength="120"></label><button class="cta">重新搜索</button></form>
  <div id="metaSummary"></div>
  <div id="metaPanels">

@@ -1,7 +1,15 @@
 'use strict'
 const test=require('node:test'),assert=require('node:assert/strict')
-const {client,coverURL,rank}=require('../src/catalog.cjs')
+const {client,coverURL,rank,rymURL}=require('../src/catalog.cjs')
 const fixture=require('./catalog-fixture.cjs')
+test('RYM 只打开固定的发行搜索页，正确编码音乐家和专辑名',()=>{
+ const url=new URL(rymURL('  A & B  ','夜 #1 + ?&searchtype=a'))
+ assert.equal(url.origin+url.pathname,'https://rateyourmusic.com/search')
+ assert.deepEqual([...url.searchParams],[['searchterm','A & B 夜 #1 + ?&searchtype=a'],['searchtype','l']])
+ assert.equal(url.hash,'')
+ assert.equal(new URL(rymURL('',' Loveless ')).searchParams.get('searchterm'),'Loveless')
+ assert.throws(()=>rymURL('艺人','  '),/专辑名/)
+})
 const q={title:'末班渡轮',artist:'南岸来信',album:'离岸以后',seconds:62}
 test('按录音和专辑选择候选，日期、风格和封面来自选中版本',async()=>{
  const requests=[]

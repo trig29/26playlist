@@ -1,7 +1,7 @@
 'use strict'
 function setupCatalog(){
  const labels={date:'发行日期',genre:'音乐风格',art:'专辑封面'},keys=Object.keys(labels)
- const missing=s=>keys.filter(k=>!s[k]?.trim())
+ const missing=s=>['date','art'].filter(k=>!s[k]?.trim())
  const dialog=$('metaDialog'),list=$('metaList'),apply=$('metaApply')
  let track,request=0,selection=0,patch={}
  function pauseForDialog(){
@@ -38,7 +38,7 @@ function setupCatalog(){
    label.append(labels[k])
    display(line,k,track[k]);display(line,k,data[k])
    check.disabled=!data[k]||data[k]===track[k]
-   check.checked=!check.disabled&&!track[k].trim()
+   check.checked=k!=='genre'&&!check.disabled&&!track[k].trim()
    if(check.checked)patch[k]=data[k]
    check.onchange=()=>{if(check.checked)patch[k]=data[k];else delete patch[k];update()}
   }
@@ -68,7 +68,7 @@ function setupCatalog(){
   $('metaCount').textContent='正在搜索…'
   pending('正在核对本地标签、Deezer、网易云音乐和 iTunes…')
   status('只发送歌名和音乐家，不上传音频。')
-  const cacheOnly=!force&&MatchState.state(track).tried.some(k=>k!=='lyrics')
+  const cacheOnly=!force&&MatchState.state(track).tried.some(k=>k==='date'||k==='art')
   const [file,response]=await Promise.all([local(track),q.title?api('catalogSearch',{...q,force,cacheOnly}).catch(e=>({rows:[],error:escError(e)})):{rows:[],error:'请填写歌名'}])
   if(token!==request||!dialog.open)return
   const {rows,failed=[],error,cached}=response
@@ -120,7 +120,7 @@ function setupCatalog(){
    for(const k of todo()){
     if(!data?.[k])continue
     out[k]=data[k]
-    sources.add(k==='genre'&&data.genreSource||source)
+    sources.add(source)
    }
   }
   take(await local(s),'本地')
@@ -134,8 +134,6 @@ function setupCatalog(){
     // Keep release dates and artwork tied to one album, including when
     // the local track has no album tag.
     const first=matches[0]
-    // Prefer the track's genre to a broader album category.
-    if(first?.genre)take({genre:first.genre},first.genreSource||first.source)
     const album=first?.albumKey
     for(const row of matches){
      if(signal.aborted||!todo().length)break

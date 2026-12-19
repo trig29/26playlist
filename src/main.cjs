@@ -15,7 +15,8 @@ if(qa){
   app.commandLine.appendSwitch('autoplay-policy','no-user-gesture-required')
 }
 const matchCache=require('./match-cache.cjs').createCache(path.join(app.getPath('userData'),qa?'qa-match-cache':'match-cache-v1'))
-const catalog=require('./catalog.cjs').client(qa?require('../Tests/catalog-fixture.cjs'):undefined,matchCache)
+const {client,rymURL}=require('./catalog.cjs')
+const catalog=client(qa?require('../Tests/catalog-fixture.cjs'):undefined,matchCache)
 const online=require('./providers.cjs').client(qa?require('../Tests/lookup-fixture.cjs'):undefined,matchCache)
 let win,job,lastMovie,projectFile
 const draft=()=>path.join(app.getPath('userData'),'draft.json')
@@ -81,6 +82,11 @@ const api={
   catalogSearch:catalog.search,
   catalogDetail:catalog.detail,
   catalogCancel:catalog.cancel,
+  openRYM:(artist,album)=>{
+    const url=rymURL(artist,album)
+    if(qa)return url
+    return shell.openExternal(url)
+  },
   searchLyrics:async query=>{
     const version=++searchVersion
     candidates=[]
