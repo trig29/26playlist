@@ -1,39 +1,53 @@
 'use strict'
-// Place every selected record inside the viewport halfway through the hold.
-// Keep the same tile IDs beyond the crop so scrolling never reshuffles a row.
+// Each cell keeps its cover even as it moves beyond the crop.
 const CoverWall=(()=>{
  const angle=-14*Math.PI/180,cos=Math.cos(angle),sin=Math.sin(angle)
  const mod=(i,n)=>(i%n+n)%n
+ // The four-album layout has twelve clear positions at the 3.1 s hold.
+ // Compute those positions once, independently of the playlist length.
+ const pitch=366,rows=[],reach=Math.ceil(1600/pitch)+1
+ let capacity=0,longest=0
+ for(let j=-reach;j<=reach;j++){
+  const y=(j+.06)*pitch,shift=[-.18,.29,-.34,.1,.42,-.07][mod(j,6)]*pitch
+  let first=0,slots=0
+  for(let k=-reach;k<=reach;k++){
+   const x=k*pitch+shift
+   if(Math.abs(cos*x-sin*y)<960-pitch*.22&&Math.abs(sin*x+cos*y)<540-pitch*.22){if(!slots)first=k;slots++}
+  }
+  rows.push({y,shift,offset:capacity-first,relative:[-58,74,-48,61,-65,81][mod(j,6)]})
+  capacity+=slots
+  longest=Math.max(longest,slots)
+ }
  function grid(count){
   if(!Number.isSafeInteger(count)||count<1)throw Error('片头需要至少一首入选曲目')
-  let pitch=Math.min(366,Math.sqrt(1920*1080/count))
-  for(;;pitch*=.96){
-   const rows=[],reach=Math.ceil(1600/pitch)+1
-   let placed=0
-   for(let j=-reach;j<=reach;j++){
-    const y=(j+.06)*pitch,shift=[-.18,.29,-.34,.1,.42,-.07][mod(j,6)]*pitch
-    let first=0,slots=0
-    for(let k=-reach;k<=reach;k++){
-     const x=k*pitch+shift
-     if(Math.abs(cos*x-sin*y)<960-pitch*.22&&Math.abs(sin*x+cos*y)<540-pitch*.22){if(!slots)first=k;slots++}
-    }
-    rows.push({y,shift,first,slots,offset:placed,relative:[-58,74,-48,61,-65,81][mod(j,6)]})
-    placed+=slots
-   }
-   if(placed>=count){
-    // Once a full playlist fits in one row, shift adjacent rows by half
-    // a cycle so repeated sleeves don't form identical vertical stripes.
-    if(rows.some(row=>row.slots>=count)){
-     let phase=0,lastShift=0
-     for(const row of rows){
-      phase+=Math.floor(count/2)+Math.round((row.shift-lastShift)/pitch)
-      row.offset=phase+row.first
-      lastShift=row.shift
-     }
-    }
-    return {pitch,rows}
-   }
+  if(count>longest)return {pitch,rows}
+  // Stagger short cycles across rows.
+  let phase=0,lastShift=0
+  return {pitch,rows:rows.map(row=>{
+   phase+=Math.floor(count/2)+Math.round((row.shift-lastShift)/pitch)
+   lastShift=row.shift
+   return {...row,offset:phase}
+  })}
+ }
+ function plan(tracks){
+  // Keep the first album position, preferring a real cover to a placeholder.
+  const albums=new Map()
+  for(const s of tracks){
+   const album=s.album?.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()
+   const key=album||s
+   if(!albums.has(key)||(!albums.get(key).art&&s.art))albums.set(key,s)
   }
+  // Album tags may differ or be missing. Sample only after image deduplication
+  // so adding songs from an existing album cannot change its weight.
+  const unique=new Map()
+  for(const s of albums.values()){
+   const key=s.art||JSON.stringify([s.title,s.artist])
+   if(!unique.has(key))unique.set(key,s)
+  }
+  const entries=[...unique]
+  const selected=entries.length<=capacity?entries:Array.from({length:capacity},(_,i)=>
+   entries[Math.round(i*(entries.length-1)/(capacity-1))])
+  return {keys:selected.map(([key])=>key),covers:selected.map(([,s])=>s)}
  }
  // Integrate v = 1 + 3(1 - t/3)² until 3 s. Braking is strongest
  // at the start, then reaches zero exactly where normal speed takes over.
@@ -51,26 +65,21 @@ const CoverWall=(()=>{
    const start=Math.ceil((-right-pitch/2-offset)/pitch),end=Math.floor((right+pitch/2-offset)/pitch)
    for(let k=start;k<=end;k++){
     const x=k*pitch+offset
-    draw(mod(row.offset+k-row.first,count),x,y)
+    draw(mod(row.offset+k,count),x,y)
    }
   }
  }
  // Cache only small square prints. Each tile is decoded once, not once per frame.
- async function prepare(tracks,check=()=>{}){
-  const layout=grid(tracks.length),side=layout.pitch*.962
-  const px=Math.ceil(side*1.14),prints=[],seen=new Map()
-  for(const s of tracks){
+ async function prepare({covers},check=()=>{}){
+  const layout=grid(covers.length),side=layout.pitch*.962
+  const px=Math.ceil(side*1.14),prints=[]
+  for(const s of covers){
    check()
-   let tile=s.art&&seen.get(s.art)
-   if(!tile){
-    const art=await artwork(s,px)
-    tile=canvas(px,px)
-    const g=tile.getContext('2d')
-    g.beginPath();g.roundRect(0,0,px,px,px*.026);g.clip()
-    g.drawImage(art,0,0,px,px)
-    g.strokeStyle='#ffffff31';g.lineWidth=2;g.stroke()
-    if(s.art)seen.set(s.art,tile)
-   }
+   const art=await artwork(s,px)
+   const tile=canvas(px,px),g=tile.getContext('2d')
+   g.beginPath();g.roundRect(0,0,px,px,px*.026);g.clip()
+   g.drawImage(art,0,0,px,px)
+   g.strokeStyle='#ffffff31';g.lineWidth=2;g.stroke()
    prints.push(tile)
   }
   const wall=canvas(1920,1080),g=wall.getContext('2d',{alpha:false})
@@ -106,6 +115,6 @@ const CoverWall=(()=>{
   }
   return {draw}
  }
- return {grid,visit,prepare,distance}
+ return {grid,visit,plan,prepare,distance}
 })()
 if(typeof module!=='undefined')module.exports=CoverWall

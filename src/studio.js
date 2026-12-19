@@ -13,11 +13,10 @@ let artVersion=0,waveDrag=null,sourceKey='',resumeOnLoad=false,animationId=0
 let previous=null,upcoming=null,playOnce=false
 let introWall=null,wallRequest=null
 async function prepareWall(){
- const tracks=included()
- const keys=tracks.map(s=>s.art||JSON.stringify([s.title,s.artist]))
+ const plan=CoverWall.plan(included()),{keys}=plan
  if(wallRequest&&keys.length===wallRequest.keys.length&&keys.every((k,i)=>k===wallRequest.keys[i]))return wallRequest.promise
  const request=wallRequest={keys}
- request.promise=CoverWall.prepare(tracks).then(wall=>{
+ request.promise=CoverWall.prepare(plan).then(wall=>{
   if(request===wallRequest)introWall=wall
   return wall
  }).catch(e=>{
@@ -877,7 +876,7 @@ async function exportVideo(single=false){
    check();$('jobDesc').textContent=(i+1)+' / '+list.length+'  ·  '+s.title+'  ·  读取音频'
    const {source,track,span}=parts[i]
    const pcm=await api('clip',source,p.match,span),image=await artwork(s)
-   const wall=span.head?await CoverWall.prepare(all,check):null
+   const wall=span.head?await CoverWall.prepare(CoverWall.plan(all),check):null
    const n=all.indexOf(s)
    const screen=scene(track,p,image,pcmView(pcm),n<0?i:n,n<0?list.length:all.length,span)
    check();await api('start',pcm)
@@ -1323,6 +1322,12 @@ async function checkStudio(){
  const frame=$('player').toDataURL()
  const firstWall=introWall
  assert(firstWall&&wallRequest.keys.length===included().length,'片头缺少入选封面')
+ const repeated=[...included(),...Array.from({length:96},(_,i)=>({...current(),title:'歌 '+i}))]
+ const repeatedPlan=CoverWall.plan(repeated)
+ assert(repeatedPlan.keys.length===4,'同专辑多首歌重复占位')
+ const repeatedWall=await CoverWall.prepare(repeatedPlan)
+ active.draw(screen,-3,true,previous,true,repeatedWall)
+ assert(screen.toDataURL()===frame,'同专辑多首歌改变了封面墙的大小或排列')
  seek(-2);assert(frame!==$('player').toDataURL(),'封面墙未移动')
  seek(-3);assert(frame===$('player').toDataURL(),'再次定位片头时画面发生变化')
  await api('qaScreen','titleeditor')

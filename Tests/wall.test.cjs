@@ -1,21 +1,60 @@
 const test=require('node:test'),assert=require('node:assert/strict')
-const {grid,visit}=require('../src/wall.js')
+const {grid,visit,plan}=require('../src/wall.js')
 const a=-14*Math.PI/180,c=Math.cos(a),s=Math.sin(a)
 function positions(layout,n,t){
  const tiles=[]
  visit(layout,n,t,(id,x,y)=>tiles.push({id,x,y}))
  return tiles
 }
-test('封面墙完整展示入选列表，长歌单不截断',()=>{
- for(const n of [...Array.from({length:100},(_,i)=>i+1),128,256,500,1000]){
+test('封面墙固定为四张专辑时的尺寸，长歌单从头到尾均匀选取',()=>{
+ assert.equal(grid(4).pitch,366)
+ for(const length of [...Array.from({length:100},(_,i)=>i+1),128,256,500,1000]){
+  const tracks=Array.from({length},(_,i)=>({art:'cover'+i}))
+  const {covers}=plan(tracks),n=covers.length
+  assert.equal(n,Math.min(12,length))
+  assert.equal(covers[0],tracks[0])
+  assert.equal(covers.at(-1),tracks.at(-1))
+  assert.equal(grid(length).pitch,grid(4).pitch)
   const layout=grid(n),tiles=positions(layout,n,3.1)
   const inFrame=tiles.filter(({x,y})=>Math.abs(c*x-s*y)<960&&Math.abs(s*x+c*y)<540)
-  assert.equal(new Set(inFrame.map(p=>p.id)).size,n,'未显示所有封面 '+n)
+  assert.equal(new Set(inFrame.map(p=>p.id)).size,n)
   assert(tiles.every(p=>p.id>=0&&p.id<n))
  }
 })
+test('同专辑优先用真实封面，跨专辑同图和重复的默认封面只保留一次',()=>{
+ const tracks=[{album:' Ａ  Side ',title:'first'},{album:'B',art:'b'},
+  {album:'a side',art:'a'},{album:'A Side',art:'a2'},{album:'C',art:'b'},
+  {album:'',art:'c'},{title:'Song',artist:'Singer'},{title:'Song',artist:'Singer'}]
+ const {covers,keys}=plan(tracks)
+ assert.deepEqual(covers,[tracks[2],tracks[1],tracks[5],tracks[6]])
+ assert.deepEqual(keys,['a','b','c','["Song","Singer"]'])
+})
+test('先去重再取样，重复专辑不挤占其他封面的位置',()=>{
+ const albums=Array.from({length:50},(_,i)=>({album:'album'+i,art:'cover'+i}))
+ const expanded=albums.flatMap((s,i)=>Array.from({length:i===1?200:2},(_,j)=>({...s,title:'track'+j})))
+ assert.deepEqual(plan(expanded).keys,plan(albums).keys)
+ assert.equal(plan(expanded.slice(0,2)).keys.length,1)
+})
+test('至少两张不同封面时，整段滑动和循环接缝处左右不重复',()=>{
+ for(const count of [2,3,4,5,6,12,100]){
+  const tracks=Array.from({length:100},(_,i)=>({album:'album'+(i%count),art:'image'+(i%count)}))
+  const {covers}=plan(tracks),n=covers.length,layout=grid(n)
+  assert.equal(n,Math.min(count,12))
+  for(let frame=0;frame<=180;frame++){
+   const tiles=positions(layout,n,frame/30)
+   assert(tiles.length>0)
+   for(let i=1;i<tiles.length;i++){
+    const left=tiles[i-1],right=tiles[i]
+    if(left.y!==right.y)continue
+    assert(Math.abs(right.x-left.x-layout.pitch)<.001)
+    assert.notEqual(covers[left.id].art,covers[right.id].art)
+    assert.notEqual(covers[left.id].album,covers[right.id].album)
+   }
+  }
+ }
+})
 test('整面墙持续覆盖四角，整排共用纵向运动并以不同横向速度滑动',()=>{
- for(const n of [1,4,13,50,120]){
+ for(const n of [1,2,4,5,6,12]){
   const layout=grid(n),h=layout.pitch/2+.001
   for(const t of [0,.5,2,3.1,4.8,6]){
    const tiles=positions(layout,n,t)
