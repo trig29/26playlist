@@ -9,12 +9,14 @@ const Lyrics=require('./lyrics.js')
 const Timeline=require('./timeline.js')
 const root = path.resolve(__dirname, '..')
 const resources = path.join(root, 'Resources')
+const qqExtensions=['mgg','mgg1','mgg2','mflac','mflac0','mflac1','mflac2']
+const audioExtensions=['mp3','flac','m4a','wav','aac','aif','aiff','ogg','opus','caf','alac','wma',...qqExtensions]
 function bin(name) {
   return [path.join(root,'tools',name),path.join(homedir(),'.local/bin',name),'/opt/homebrew/bin/'+name].find(existsSync) || name
 }
 function resolve(p) {
   if (/^demo:[0-3]$/.test(p)) return path.join(resources, 'demo'+p.at(-1)+'.wav')
-  if (!path.isAbsolute(p) || !/\.(mp3|m4a|flac|wav|aac|ogg|aiff?|opus|alac|caf|wma)$/i.test(p)) throw Error('请选择本机音频文件')
+  if (!path.isAbsolute(p) || !audioExtensions.includes(path.extname(p).slice(1).toLowerCase())) throw Error('请选择本机音频文件')
   return path.normalize(p)
 }
 function launch(name,args,stdin='ignore') {
@@ -107,12 +109,44 @@ async function sidecar(file){
   }
   return null
 }
+function downloadName(file){
+  const {name,ext}=path.parse(file)
+  const suffix=path.extname(name)
+  const marked=x=>qqExtensions.includes(x.slice(1).toLowerCase())
+  const base=marked(suffix)?name.slice(0,-suffix.length):name
+  const stem=base.replace(/\s*\[mqms\d*\]$/i,'').trim()||name
+  return {stem,qq:marked(ext)||marked(suffix)||/\[mqms\d*\]$/i.test(base)}
+}
+async function audioInfo(file,qq){
+  await fs.access(file)
+  try{
+    const info=await probe(file),audio=info.streams.find(x=>x.codec_type==='audio')
+    // A guessed FLAC stream can have neither samples nor a sample rate.
+    if(!audio||!(Number(audio.sample_rate)>0)||!(audio.channels>0))throw Error('没有可解码的音轨')
+    let seconds=[audio.duration,info.format.duration].map(Number).find(n=>Number.isFinite(n)&&n>0)
+    if(!seconds){
+      // Streamed files may omit the total sample count. Measure decoded audio
+      // without buffering the PCM or trusting the container timestamps.
+      const progress=await ff(['-i',file,'-map','0:a:0','-vn','-af','asetpts=N/SR/TB','-progress','pipe:1','-f','null','-'])
+      const times=[...progress.toString().matchAll(/^out_time_us=(\d+)$/gm)]
+      seconds=Number(times.at(-1)?.[1])/1e6
+      if(!Number.isFinite(seconds)||seconds<=0)throw Error('无法读取音频时长')
+    }else if(qq){
+      const sample=await ff(['-i',file,'-map','0:a:0','-vn','-t','0.25','-ac','1','-ar','8000','-f','s16le','pipe:1'])
+      if(!sample.length)throw Error('没有可解码的音频')
+    }
+    return {info,audio,seconds}
+  }catch(e){
+    if(e.code)throw e
+    if(qq)throw Error('QQ 音乐文件无法解码，可能受保护或已损坏。请使用可直接播放的标准音频，改后缀无效。')
+    throw e
+  }
+}
 async function inspect(p){
-  const file=resolve(p),info=await probe(file),audio=info.streams.find(x=>x.codec_type==='audio')
-  const seconds=Number(audio?.duration||info.format.duration)
-  if(!audio||!Number.isFinite(seconds)||seconds<15)throw Error('没有可用的音频或时长不足 15 秒')
+  const file=resolve(p),{stem,qq}=downloadName(file)
+  const {info,audio,seconds}=await audioInfo(file,qq)
+  if(seconds<15)throw Error('音频时长不足 15 秒')
   let {title,artist,album,date}=metadata(info,audio)
-  const stem=path.parse(file).name
   // Only infer an artist from an untagged, explicitly delimited filename.
   if(!title&&!artist){
     const pair=stem.replace(/^\d{1,3}\s*[-.]\s+/,'').match(/^(.+?)\s+[-–—]\s+(.+)$/)
@@ -208,4 +242,4 @@ class ExportJob {
     await fs.rm(this.dir,{recursive:true,force:true})
   }
 }
-module.exports={webCover,metadata,localDetails,readLyrics,validate,inspect,cover,clip,waveform,demos,probe,resolve,ExportJob}
+module.exports={audioExtensions,webCover,metadata,localDetails,readLyrics,validate,inspect,cover,clip,waveform,demos,probe,resolve,ExportJob}

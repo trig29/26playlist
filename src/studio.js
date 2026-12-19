@@ -208,17 +208,46 @@ function removeItem(i){
  else{queue();rebuild()}
  changed()
 }
+function showImportIssues(count,failed){
+ const dialog=$('importDialog'),issues=$('importIssues')
+ $('importSummary').textContent='已导入 '+count+' 首 · '+failed.length+' 个文件未导入'
+ issues.replaceChildren()
+ for(const [reason,items] of Map.groupBy(failed,item=>item.reason)){
+  const detail=add(issues,'details','')
+  add(detail,'summary','',items.length+' 个文件 · '+reason)
+  add(detail,'p','',items.map(item=>item.name).join('\n'))
+  detail.open=issues.children.length===1
+ }
+ dialog.showModal()
+ issues.scrollTop=0
+}
+let importVersion=0
 async function importFiles(files){
  if(!files?.length)return
- const added=[],failed=[]
- for(const p of files){
-  try{added.push(await api('inspect',p))}catch(e){failed.push(p.split('/').pop()+' · '+escError(e))}
+ const owner=project,added=[],failed=[],progress=files.length>1?$('importProgress'):null
+ const version=progress?++importVersion:null
+ progress?.showModal()
+ try{
+  for(const [i,p] of files.entries()){
+   const name=p.split('/').pop()
+   if(progress){
+    $('importStatus').textContent='正在读取音频 · '+(i+1)+' / '+files.length
+    $('importFile').textContent=name
+   }
+   try{added.push(await api('inspect',p))}catch(e){failed.push({name,reason:escError(e)})}
+   if(project!==owner||(progress&&(!progress.open||version!==importVersion)))return false
+  }
+ }finally{
+  if(progress&&version===importVersion)progress.close()
  }
  if(added.length){
   project.tracks.push(...added);changed();await select(added[0].id)
   $('queue').scrollTop=$('queue').scrollHeight
  }
- if(failed.length)notify(failed.join(' / '))
+ if(failed.length&&project===owner){
+  showImportIssues(added.length,failed)
+  await new Promise(done=>$('importDialog').addEventListener('close',done,{once:true}))
+ }
 }
 function updateTrim(preview=null){
  const track=current();if(!track)return
@@ -715,7 +744,7 @@ window.ondrop=async e=>{
   const lyrics=files.filter(x=>/[.]lrc$/i.test(x))
   const audio=files.filter(x=>x!==pic&&!lyrics.includes(x))
   const before=project.tracks.length
-  await importFiles(audio)
+  if(await importFiles(audio)===false)return
   const fresh=project.tracks.slice(before)
   if(lyrics.length===1&&audio.length===0)await importLyrics(lyrics[0])
   else if(lyrics.length){
@@ -944,6 +973,15 @@ async function checkStudio(){
  assert($('summary').textContent.includes('1:36')&&$('bodyStart').value==='0:06.0','片头片尾时长或正片起点错误')
  assert(clip.audio.data[0].length===26*48000&&active.lyrics.cues[1].ms===900,'片头偏移未应用')
  const originalOrder=project.tracks.slice()
+ const pendingImport=importFiles(['demo:0','demo:1'])
+ assert($('importProgress').open,'批量导入未显示进度')
+ $('importProgress').close()
+ assert(await pendingImport===false&&project.tracks.length===originalOrder.length,'取消批量导入后仍添加了歌曲')
+ const rejected=Array.from({length:86},(_,i)=>({name:'曲目 '+(i+1)+' [mqms2].mgg2.flac',reason:'QQ 音乐文件无法解码'}))
+ showImportIssues(14,rejected)
+ assert($('importSummary').textContent==='已导入 14 首 · 86 个文件未导入'&&
+  $('importIssues').children.length===1&&$('importIssues').textContent.includes('曲目 86 '),'批量导入失败清单不完整')
+ $('importDialog').close()
  const txtOrder=new File(['折返线 - 凌晨一点\n找不到 - 歌名\n南岸来信 - 末班渡轮'],'演出顺序.txt')
  const chooseFile=new DataTransfer()
  chooseFile.items.add(txtOrder)

@@ -20,10 +20,9 @@ const catalog=client(qa?require('../Tests/catalog-fixture.cjs'):undefined,matchC
 const online=require('./providers.cjs').client(qa?require('../Tests/lookup-fixture.cjs'):undefined,matchCache)
 let win,job,lastMovie,projectFile
 const draft=()=>path.join(app.getPath('userData'),'draft.json')
-const audio=['mp3','flac','m4a','wav','aac','aif','aiff','ogg','opus','caf','alac','wma']
 const projectFilter=[{name:'26playlist 工程',extensions:['26playlist']}]
 async function select(type){
-  const filters=type==='lyrics'?[{name:'同步歌词',extensions:['lrc']}]:type==='art'?[{name:'封面',extensions:['png','jpg','jpeg','webp']}]:type==='project'?projectFilter:[{name:'音频',extensions:audio}]
+  const filters=type==='lyrics'?[{name:'同步歌词',extensions:['lrc']}]:type==='art'?[{name:'封面',extensions:['png','jpg','jpeg','webp']}]:type==='project'?projectFilter:[{name:'音频',extensions:media.audioExtensions}]
   return (await dialog.showOpenDialog(win,{filters,properties:type==='audio'?['openFile','multiSelections']:['openFile']})).filePaths
 }
 function store(p,data){

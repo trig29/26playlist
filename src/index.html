@@ -98,6 +98,17 @@
  </section>
 </main>
 <div id="notice" role="status" hidden></div>
+<dialog id="importProgress" aria-labelledby="importStatus">
+ <h2 id="importStatus"></h2>
+ <p id="importFile"></p>
+ <form method="dialog" class="row"><div class="space"></div><button>取消本次导入</button></form>
+</dialog>
+<dialog id="importDialog" aria-labelledby="importHeading">
+ <h2 id="importHeading">音频导入结果</h2>
+ <p id="importSummary"></p>
+ <div id="importIssues"></div>
+ <form method="dialog" class="row batchFoot"><span class="weak">可展开并复制文件名</span><div class="space"></div><button class="cta">完成</button></form>
+</dialog>
 <dialog id="orderDialog" aria-labelledby="orderHeading">
  <div class="row"><h2 id="orderHeading">按 TXT 排序</h2><div class="space"></div><span id="orderFilename" class="weak"></span></div>
  <p id="orderSummary"></p>

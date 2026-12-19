@@ -25,6 +25,34 @@ test('内嵌封面读取',async()=>{
  const s=await media.inspect(mp3)
  assert.match(s.art,/^data:image\/jpeg;base64,/);assert(s.duration<=17)
 })
+test('QQ 音乐文件按实际音频导入，清理下载标记并保留原路径',async()=>{
+ const audio=ff('-i',media.resolve('demo:1'),'-t','18','-map_metadata','-1','-c:a','flac','-f','ogg','pipe:1')
+ for(const suffix of [' [mqms].ogg',' [mqms2].mgg1.flac',' [mqms2].MGG2',' [mqms2].mflac']){
+  const file=path.join(dir,'南岸来信 - 末班渡轮'+suffix)
+  await fs.writeFile(file,audio)
+  const track=await media.inspect(file)
+  assert.deepEqual([track.artist,track.title,track.file],['南岸来信','末班渡轮',file])
+  assert((await media.clip(track,false)).some(v=>v!==0))
+  assert(Math.max(...await media.waveform(file))>.9)
+  assert.deepEqual(await fs.readFile(file),audio)
+ }
+})
+test('流式 FLAC 缺少总采样数时实测时长，内嵌标签优先',async()=>{
+ const file=path.join(dir,'错误 - 文件名 [mqms2].mgg2.flac')
+ await fs.writeFile(file,ff('-i',media.resolve('demo:1'),'-t','17.5','-metadata','artist=甲','-metadata','title=乙','-f','flac','pipe:1'))
+ assert.equal((await media.probe(file)).format.duration,undefined)
+ const track=await media.inspect(file)
+ assert.deepEqual([track.seconds,track.artist,track.title],[17.5,'甲','乙'])
+ assert((await media.clip(track,false)).some(v=>v!==0))
+})
+test('QQ 下载无法解码、短音频和路径失效分别提示',async()=>{
+ const file=path.join(dir,'曲目 [mqms2].mgg2.flac')
+ await assert.rejects(media.inspect(file),{code:'ENOENT'})
+ await fs.writeFile(file,Buffer.alloc(8192,42))
+ await assert.rejects(media.inspect(file),/QQ 音乐文件无法解码/)
+ ff('-i',media.resolve('demo:1'),'-t','10',file)
+ await assert.rejects(media.inspect(file),/时长不足 15 秒/)
+})
 test('时长与边界',async()=>{
  const s=await media.inspect('demo:0')
  for(const duration of [14,61,19.31,NaN,"19.3"])assert.throws(()=>media.validate({...s,duration}))
