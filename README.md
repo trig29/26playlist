@@ -10,12 +10,12 @@
 
 ## 打开应用
 
-v1.1.1 提供两个独立的 ZIP 包，均内置 FFmpeg、ffprobe 和 Noto Sans 中日韩字体。使用打包好的应用无需安装开发工具。
+v1.1.2 提供两个独立的 ZIP 包，均内置 FFmpeg、ffprobe 和 Noto Sans 中日韩字体。使用打包好的应用无需安装开发工具。
 
 | 系统 | 打开方式 |
 | --- | --- |
-| Windows 10 / 11 x64 | 将 `26playlist-1.1.1-win-x64.zip` 完整解压到本地文件夹，打开 `26playlist/26playlist.exe`。请保留同目录的 DLL 和资源文件。 |
-| macOS Apple Silicon | 解压 `26playlist-1.1.1-mac-arm64.zip`，将 `26playlist.app` 拖入「应用程序」后打开。 |
+| Windows 10 / 11 x64 | 将 `26playlist-1.1.2-win-x64.zip` 完整解压到本地文件夹，打开 `26playlist/26playlist.exe`。请保留同目录的 DLL 和资源文件。 |
+| macOS Apple Silicon | 解压 `26playlist-1.1.2-mac-arm64.zip`，将 `26playlist.app` 拖入「应用程序」后打开。 |
 
 Windows 版未经代码签名，SmartScreen 可能提示无法识别发布者。Mac 版使用本地临时签名，未经 Apple 公证。打开前请确认文件来源可信。
 
@@ -180,7 +180,7 @@ Virtual Riot / Tokyo Machine - STATIC
 | `npm run verify -- --fractional` | 验证小数秒选段，导出 52.9 秒的双曲样片 |
 | `npm run showcase` | 用四首示例生成 `.build/showcase.mp4` 和 `.build/showcase.26playlist` |
 
-[Windows 自动验证](.github/workflows/windows.yml) 在 macOS 上用内置素材生成 ZIP 工程包，再在 Windows Server 2025 x64 上检查离线缓存、试听、编辑与视频导出。测试通过后保留 Windows 应用 ZIP 一天，供发布使用。
+[Windows 自动验证](.github/workflows/windows.yml) 在 macOS 上用内置素材生成 ZIP 工程包，再在 Windows Server 2025 x64 上检查离线缓存、试听、编辑与视频导出。工作流探测 NVENC，用同一台机器比较 v1.1.1 与新版的导出耗时，逐帧核对时间戳并比对音轨。测试通过后保留 Windows 应用 ZIP 一天，供发布使用。
 
 <details>
 <summary>制作 Windows x64 免安装包</summary>

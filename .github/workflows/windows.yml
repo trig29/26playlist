@@ -27,7 +27,7 @@ jobs:
   verify:
     needs: mac-sample
     runs-on: windows-2025
-    timeout-minutes: 18
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,10 +79,14 @@ jobs:
           }
       - name: Editor and project round trip
         run: npm run verify -- --quick
-      - name: Open macOS project ZIP, play audio and export 52.9 seconds with intro and credits
-        env:
-          QA_PROJECT_ZIP: mac-sample.zip
-        run: npm run verify -- --fractional
+      - name: Check out v1.1.1 as a timing reference
+        uses: actions/checkout@v4
+        with:
+          ref: e02a5c69e09a86c38a76469cd1d790f124c40eea
+          path: .build/v111
+          persist-credentials: false
+      - name: Compare exports from the same macOS ZIP, verify frame timestamps and AAC
+        run: node scripts/compare-export.cjs
       - name: Keep the tested Windows build for release
         uses: actions/upload-artifact@v4
         with:

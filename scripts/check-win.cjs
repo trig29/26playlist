@@ -14,6 +14,11 @@ async function verify(){
   const portable=require(path.join(root,'src/portable.cjs'))
   const {createCache,query}=require(path.join(root,'src/match-cache.cjs'))
   const {project}=await portable.unpack(path.resolve('mac-sample.zip'),tmp)
+  const {spawnSync}=require('node:child_process')
+  const nv=spawnSync(path.join(root,'tools/ffmpeg.exe'),['-v','error','-f','lavfi','-i','color=s=1920x1080:r=30',
+   '-frames:v','12','-c:v','h264_nvenc','-preset','p4','-rc','vbr','-cq','17','-b:v','10M','-maxrate','20M','-bufsize','20M','-f','null','-'],
+   {timeout:15000,encoding:'utf8'})
+  console.log('NVENC probe:',nv.status===0?'available':'unavailable',nv.stderr?.slice(0,400)||nv.error?.message||'')
   const cache=createCache(path.join(tmp,'empty'))
   cache.useFolder(portable.cacheFolder(project))
   const first=project.tracks[0]

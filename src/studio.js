@@ -1569,7 +1569,10 @@ async function checkStudio(){
    assert(project.title==='跨平台示例'&&current().lyrics&&$('summary').textContent.includes('0:52.9'),'跨平台工程恢复失败')
   }
   await api('qaSave',project)
-  await api('qaDone',!!(await exportVideo()))
+  const start=performance.now()
+  const movie=await exportVideo()
+  console.log('Candidate export ms',performance.now()-start)
+  await api('qaDone',!!movie)
   return
  }
  setDuration(25)
