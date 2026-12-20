@@ -1205,18 +1205,25 @@ async function checkStudio(){
  $('chapterDialog').close()
  originalOrder[1].enabled=true
  console.log('Checked chapter text, editing, copy and TXT export')
- async function checkPackage(){
+ async function checkPackagePlayback(file,before){
   dirty=false
+  await openProject(file)
+  assert(clip&&project.tracks.every(s=>!s.missing&&/[/\\]audio[/\\]\d+\.wav$/.test(s.file)),'工程包未加载独立音频')
+  assert(Timeline.chapters(project,included())===before,'工程包时间轴不一致')
+  await play()
+  await until(()=>playing&&readTime()>.3,'工程包试听时钟未启动')
+  assert(clip.audio.data[0].some(v=>v!==0),'工程包音轨静音')
+  pause()
+  console.log('Checked portable ZIP open and playback',project.title,position)
+ }
+ async function checkPackage(){
   const before=Timeline.chapters(project,included())
   $('exportMore').click();$('pack').click()
   await until(()=>transferDialog.open&&transferBar.hidden,'导出工程包失败',400)
   assert(!$('showPackage').hidden&&$('transferTitle').textContent.includes('通过校验'),'工程包未完成校验')
   await api('qaScreen','package')
   transferDialog.close()
-  await openProject(await api('qaPackage'))
-  assert(clip&&project.tracks.every(s=>!s.missing&&/[/\\]audio[/\\]\d+\.wav$/.test(s.file)),'工程包未加载独立音频')
-  assert(Timeline.chapters(project,included())===before,'工程包时间轴不一致')
-  console.log('Checked portable ZIP export, reopening and playback')
+  await checkPackagePlayback(await api('qaPackage'),before)
  }
  const pendingImport=importFiles(['demo:0','demo:1'])
  assert($('importProgress').open,'批量导入未显示进度')
@@ -1521,6 +1528,11 @@ async function checkStudio(){
   await replace(reload,true)
   assert($('summary').textContent.includes('0:52.9'),'总时长未保留小数')
   await checkPackage()
+  const external=await api('qaExternalPackage')
+  if(external){
+   await checkPackagePlayback(external,Timeline.chapters(project,included()))
+   assert(project.title==='跨平台示例'&&current().lyrics&&$('summary').textContent.includes('0:52.9'),'跨平台工程恢复失败')
+  }
   await api('qaSave',project)
   await api('qaDone',!!(await exportVideo()))
   return

@@ -171,6 +171,7 @@ const api={
 }
 if(qa){
   api.qaPackage=()=>lastPackage
+  api.qaExternalPackage=()=>process.env.QA_PROJECT_ZIP&&path.resolve(process.env.QA_PROJECT_ZIP)
   let copiedChapters
   api.copyChapters=text=>{copiedChapters=text}
   api.qaChapters=()=>[copiedChapters,sync.readFileSync(path.join(app.getPath('userData'),'chapters.txt'),'utf8')]

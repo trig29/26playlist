@@ -6,7 +6,26 @@ on:
 permissions:
   contents: read
 jobs:
+  mac-sample:
+    runs-on: macos-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: npm ci --omit=dev --ignore-scripts
+      - run: node scripts/sample-package.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-sample
+          path: mac-sample.zip
+          retention-days: 1
+          if-no-files-found: error
   verify:
+    needs: mac-sample
     runs-on: windows-2025
     timeout-minutes: 18
     steps:
@@ -29,6 +48,9 @@ jobs:
             (Resolve-Path "scripts/windows-tools/node_modules/@seankit/$tool-win32-x64/bin").Path >> $env:GITHUB_PATH
           }
       - run: npm test
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-sample
       - name: Build portable ZIP
         run: npm run build:win
       - name: Check packaged startup and bundled media tools
@@ -57,5 +79,15 @@ jobs:
           }
       - name: Editor and project round trip
         run: npm run verify -- --quick
-      - name: Export 52.9 seconds with intro and credits
+      - name: Open macOS project ZIP, play audio and export 52.9 seconds with intro and credits
+        env:
+          QA_PROJECT_ZIP: mac-sample.zip
         run: npm run verify -- --fractional
+      - name: Keep the tested Windows build for release
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/26playlist-*-win-x64.zip
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error

@@ -11,6 +11,19 @@ process.env.PATH=process.env.SystemRoot+'\\System32'
 async function verify(){
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'年度 歌单-'))
  try{
+  const portable=require(path.join(root,'src/portable.cjs'))
+  const {createCache,query}=require(path.join(root,'src/match-cache.cjs'))
+  const {project}=await portable.unpack(path.resolve('mac-sample.zip'),tmp)
+  const cache=createCache(path.join(tmp,'empty'))
+  cache.useFolder(portable.cacheFolder(project))
+  const first=project.tracks[0]
+  assert.equal(cache.get(['catalog',query(first)]).rows[0].albumId,42)
+  assert.equal(cache.get(['album','ne:42']).art,first.art)
+  for(const song of project.tracks){
+   assert(!song.missing&&song.file.startsWith(tmp+path.sep))
+   assert((await media.clip(song,false)).some(sample=>sample!==0))
+  }
+  console.log('Packaged app decoded both macOS sample tracks and read the offline cache')
   const audio=path.join(tmp,'第一首 音乐.wav')
   fs.copyFileSync(media.resolve('demo:0'),audio)
   const track=await media.inspect(audio)
