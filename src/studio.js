@@ -97,7 +97,7 @@ function queue(){
   }
  }
  $('summary').textContent=items.length+' 首 · '+durationClock(sum)
- $('export').disabled=!items.length
+ $('export').disabled=$('exportMore').disabled=!items.length
  $('sortTxt').disabled=project.tracks.length<2
  listElement.replaceChildren()
  project.tracks.forEach((s,i)=>{
@@ -881,7 +881,7 @@ window.ondrop=async e=>{
  }catch(e){report(e)}
 }
 window.onkeydown=e=>{
- if(exporting||document.querySelector('dialog[open]'))return
+ if(exporting||document.querySelector('dialog[open]')||$('exportMenu').matches(':popover-open'))return
  if((window.studio.mac?e.metaKey:e.ctrlKey)&&!e.altKey){const map={s:e.shiftKey?'copy':'save',o:'open',n:'new',i:'add',e:'export'};const action=map[e.key.toLowerCase()];if(action){e.preventDefault();$(action).click()}return}
  if(e.code==='Space'&&!e.target.matches('input,textarea')&&current()){e.preventDefault();if(!e.repeat)toggle()}
  if(e.altKey&&['ArrowUp','ArrowDown'].includes(e.key)&&!e.target.matches('input,textarea')){
@@ -889,6 +889,48 @@ window.onkeydown=e=>{
   $('queue').querySelector('.picked')?.scrollIntoView({block:'nearest'})
  }
 }
+
+const chapterText=$('chapterText'),chapterStatus=$('chapterStatus')
+function chapterActions(){
+ const disabled=!chapterText.value.trim()||chapterText.readOnly
+ $('copyChapters').disabled=$('saveChapters').disabled=disabled
+}
+chapterText.oninput=()=>{chapterStatus.textContent='';chapterActions()}
+on('chapters',()=>{
+ $('exportMenu').hidePopover()
+ const list=included()
+ if(!list.length)return
+ pause()
+ $('chapterSummary').textContent=list.length+' 首 · '+durationClock(Timeline.total(project,list))
+ chapterText.value=Timeline.chapters(project,list)
+ chapterText.setSelectionRange(0,0)
+ chapterText.scrollTop=0
+ chapterStatus.textContent=''
+ chapterActions()
+ $('chapterDialog').showModal()
+})
+on('closeChapters',()=>$('chapterDialog').close())
+async function outputChapters(copy){
+ chapterText.readOnly=true
+ chapterActions()
+ chapterStatus.classList.remove('error')
+ chapterStatus.textContent=''
+ try{
+  if(copy){
+   await api('copyChapters',chapterText.value)
+   chapterStatus.textContent='已复制到剪贴板'
+  }else{
+   const name=await api('saveChapters',project.title,chapterText.value)
+   if(name)chapterStatus.textContent='已导出 · '+name
+  }
+ }catch(e){
+  chapterStatus.classList.add('error')
+  chapterStatus.textContent=escError(e)
+ }finally{chapterText.readOnly=false;chapterActions()}
+}
+on('copyChapters',()=>outputChapters(true))
+on('saveChapters',()=>outputChapters(false))
+on('exportCurrent',()=>{$('exportMenu').hidePopover();$('single').click()})
 
 const bytes=async(c,type='image/png')=>(await new Promise((ok,fail)=>c.toBlob(blob=>blob?ok(blob):fail(Error('画面编码失败')),type,.96))).arrayBuffer()
 let busy=false
@@ -1093,6 +1135,32 @@ async function checkStudio(){
  assert($('summary').textContent.includes('1:36')&&$('bodyStart').value==='0:06.0','片头片尾时长或正片起点错误')
  assert(clip.audio.data[0].length===26*48000&&active.lyrics.cues[1].ms===900,'片头偏移未应用')
  const originalOrder=project.tracks.slice()
+ const openChapters=async()=>{
+  $('exportMore').click()
+  assert($('exportMenu').matches(':popover-open'),'导出菜单未打开')
+  $('chapters').click()
+  await until(()=>$('chapterDialog').open,'章节时间表未打开')
+ }
+ await openChapters()
+ const generated=chapterText.value
+ assert(generated.startsWith('0:00 南岸来信 - 末班渡轮\n0:26 June Arcade - Side B\n0:46 折返线 - 凌晨一点\n1:06 '),'章节起点或顺序错误')
+ await api('qaScreen','chapters')
+ chapterText.value='  ';chapterText.dispatchEvent(new Event('input'))
+ assert($('copyChapters').disabled&&$('saveChapters').disabled,'空白章节仍可导出')
+ chapterText.value=generated.replace('末班渡轮','末班渡轮（现场）')
+ chapterText.dispatchEvent(new Event('input'))
+ $('copyChapters').click()
+ await until(()=>chapterStatus.textContent.includes('已复制'),'复制章节失败')
+ $('saveChapters').click()
+ await until(()=>chapterStatus.textContent.includes('已导出'),'导出章节失败')
+ assert((await api('qaChapters')).every(text=>text===chapterText.value),'复制或导出未保留编辑内容')
+ $('chapterDialog').close()
+ originalOrder[1].enabled=false
+ await openChapters()
+ assert(chapterText.value.startsWith('0:00 南岸来信 - 末班渡轮\n0:26 折返线 - 凌晨一点')&&chapterText.value.split('\n').length===3,'未按当前勾选重新生成章节')
+ $('chapterDialog').close()
+ originalOrder[1].enabled=true
+ console.log('Checked chapter text, editing, copy and TXT export')
  const pendingImport=importFiles(['demo:0','demo:1'])
  assert($('importProgress').open,'批量导入未显示进度')
  $('importProgress').close()

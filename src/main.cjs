@@ -1,4 +1,4 @@
-const {app,BrowserWindow,ipcMain,dialog,Menu,shell} = require('electron')
+const {app,BrowserWindow,ipcMain,dialog,Menu,shell,clipboard} = require('electron')
 const path=require('node:path'),sync=require('node:fs')
 const media=require('./media.cjs')
 const files=require('./project-files.cjs')
@@ -139,6 +139,15 @@ const api={
     store(file,p);projectFile=file;return file
   },
   detach:()=>{projectFile=null},
+  copyChapters:text=>clipboard.writeText(text),
+  saveChapters:async(title,text)=>{
+    const file=qa?path.join(app.getPath('userData'),'chapters.txt'):
+      (await dialog.showSaveDialog(win,{title:'导出章节时间表',defaultPath:files.filename(title)+' - 章节.txt',filters:[{name:'纯文本',extensions:['txt']}]})).filePath
+    if(!file)return null
+    if(path.extname(file).toLowerCase()!=='.txt')throw Error('请使用 .txt 扩展名保存。')
+    await sync.promises.writeFile(file,text,'utf8')
+    return path.basename(file)
+  },
   exportStart:async title=>{
     if(job)throw Error('已有导出任务')
     const dest=qa?path.join(app.getPath('userData'),grainTest?'trial'+(trial++)+'.mp4':showcase?'showcase.mp4':fractional?'fractional.mp4':'review.mp4'):(await dialog.showSaveDialog(win,{defaultPath:files.filename(title)+'.mp4',filters:[{name:'MP4 视频',extensions:['mp4']}]})).filePath
@@ -151,6 +160,9 @@ const api={
   reveal:()=>{if(lastMovie)shell.showItemInFolder(lastMovie)}
 }
 if(qa){
+  let copiedChapters
+  api.copyChapters=text=>{copiedChapters=text}
+  api.qaChapters=()=>[copiedChapters,sync.readFileSync(path.join(app.getPath('userData'),'chapters.txt'),'utf8')]
   api.qaImage=(name,bytes)=>{if(/^[a-z0-9]+$/.test(name))sync.writeFileSync(path.join(app.getPath('userData'),name+'.png'),Buffer.from(bytes))}
   api.qaClick=(x,x2,y)=>{
     const pointer=(type,at)=>win.webContents.sendInputEvent({type,x:at,y,button:'left',clickCount:1,modifiers:type==='mouseMove'?['leftButtonDown']:[]})

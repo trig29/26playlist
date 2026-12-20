@@ -50,6 +50,18 @@ const Timeline=(()=>{
  function total(p,list){
   return list.length?snap(list.reduce((n,s)=>n+s.duration,0)+(p.intro!==false?intro:0)+(p.outro!==false?outro:0)):0
  }
- return {intro,outro,introHold,audioFade,outroFrame,span,range,issue,total,frames,floorStep,resizeLimit,resize,move}
+ function chapters(p,list){
+  const pad=n=>String(n).padStart(2,'0')
+  const label=(value,fallback)=>value.replace(/[\r\n\u2028\u2029]+/g,' ').trim()||fallback
+  let frame=0
+  return list.map(s=>{
+   // Round each absolute cut only once. The first song plays over the intro.
+   const t=Math.round(frame/30),minutes=Math.floor(t/60)
+   const time=(minutes<60?minutes:Math.floor(minutes/60)+':'+pad(minutes%60))+':'+pad(t%60)
+   frame+=frames(span(s,p,list).length)
+   return time+' '+label(s.artist,'未知音乐家')+' - '+label(s.title,'未命名曲目')
+  }).join('\n')
+ }
+ return {intro,outro,introHold,audioFade,outroFrame,span,range,issue,total,chapters,frames,floorStep,resizeLimit,resize,move}
 })()
 if(typeof module!=='undefined')module.exports=Timeline

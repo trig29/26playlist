@@ -15,8 +15,15 @@
  <div class="logo"><i></i><i></i><i></i><i></i><i></i></div><strong>26playlist</strong>
  <span id="saved">本地草稿</span><div class="space"></div>
  <button id="new">新建</button><button id="open">打开</button><button id="save">保存工程</button><button id="copy" title="另存工程为…" aria-label="另存为">另存为</button>
- <button class="cta" id="export">导出 MP4 ↗</button>
+ <div class="exportGroup">
+  <button class="cta" id="export">导出 MP4 ↗</button>
+  <button class="cta" id="exportMore" popovertarget="exportMenu" aria-label="更多导出选项" title="更多导出选项 · 章节时间表 TXT"></button>
+ </div>
 </header>
+<div id="exportMenu" popover>
+ <button id="chapters" aria-haspopup="dialog">章节时间表<span>TXT</span></button>
+ <button id="exportCurrent">仅导出本首<span>MP4</span></button>
+</div>
 <main>
  <aside>
   <label>歌单标题<input id="title" maxlength="80" placeholder="2026 年度歌单"></label>
@@ -109,6 +116,12 @@
  </section>
 </main>
 <div id="notice" role="status" hidden></div>
+<dialog id="chapterDialog" aria-labelledby="chapterHeading">
+ <div class="row"><h2 id="chapterHeading">章节时间表</h2><span id="chapterSummary" class="weak"></span><div class="space"></div><button id="closeChapters" aria-label="关闭章节时间表">×</button></div>
+ <p id="chapterHint">可直接编辑。关闭后修改不会保存，下次打开时按当前歌单重新生成。</p>
+ <textarea id="chapterText" aria-label="章节文本" aria-describedby="chapterHint" spellcheck="false" autofocus></textarea>
+ <div class="row"><span id="chapterStatus" role="status"></span><div class="space"></div><button id="copyChapters">复制</button><button class="cta" id="saveChapters">导出 TXT</button></div>
+</dialog>
 <dialog id="importProgress" aria-labelledby="importStatus">
  <h2 id="importStatus"></h2>
  <p id="importFile"></p>

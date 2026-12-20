@@ -4,6 +4,24 @@ const media=require('../src/media.cjs')
 const Lyrics=require('../src/lyrics.js')
 const song=(start=0,duration=20)=>({title:'试音',seconds:62,start,duration,file:'demo:1'})
 
+test('章节从首个可听帧起算，片头属于首曲，片尾不另起一章',()=>{
+ const a={...song(7.3),artist:' A / B ',title:' 歌名 '},b={...song(4,25),artist:'海豚刑警',title:'安平之光'}
+ assert.equal(Timeline.chapters({},[]),'')
+ assert.equal(Timeline.chapters({},[a]),'0:00 A / B - 歌名')
+ assert.equal(Timeline.chapters({},[a,b]),'0:00 A / B - 歌名\n0:26 海豚刑警 - 安平之光')
+ assert.equal(Timeline.chapters({outro:false},[b,a]),'0:00 海豚刑警 - 安平之光\n0:31 A / B - 歌名')
+ assert.equal(Timeline.chapters({intro:false},[b,a]),'0:00 海豚刑警 - 安平之光\n0:25 A / B - 歌名')
+ assert.equal(Timeline.chapters({},[{...a,artist:' ',title:'a\r\nb'}]),'0:00 未知音乐家 - a b')
+})
+test('章节时间按累计帧数四舍五入，跨分钟和小时正确进位',()=>{
+ const list=Array.from({length:181},()=>({...song(0,19.6),artist:'Q'}))
+ const starts=()=>Timeline.chapters({intro:false},list).split('\n').map(line=>line.split(' ')[0])
+ assert.deepEqual(starts().slice(0,4),['0:00','0:20','0:39','0:59'])
+ list.forEach(s=>s.duration=20)
+ list[0].duration=19.5
+ assert.deepEqual(starts().slice(-2),['59:40','1:00:00'])
+})
+
 test('片头和片尾跟随入选曲目，正片计时独立',()=>{
  const a=song(3.1),b=song(),c=song(8,25),p={}
  const spans=list=>[a,b,c].map(s=>Timeline.span(s,p,list)).map(x=>[x.head,x.tail,x.length,x.bodyStart])
