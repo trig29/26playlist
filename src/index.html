@@ -14,15 +14,16 @@
 <header>
  <div class="logo"><i></i><i></i><i></i><i></i><i></i></div><strong>26playlist</strong>
  <span id="saved">本地草稿</span><div class="space"></div>
- <button id="new">新建</button><button id="open">打开</button><button id="save">保存工程</button><button id="copy" title="另存工程为…" aria-label="另存为">另存为</button>
+ <button id="new">新建</button><button id="open" title="打开工程或 ZIP 工程包">打开</button><button id="save">保存工程</button><button id="copy" title="另存工程为…" aria-label="另存为">另存为</button>
  <div class="exportGroup">
   <button class="cta" id="export">导出 MP4 ↗</button>
-  <button class="cta" id="exportMore" popovertarget="exportMenu" aria-label="更多导出选项" title="更多导出选项 · 章节时间表 TXT"></button>
+  <button class="cta" id="exportMore" popovertarget="exportMenu" aria-label="更多导出选项" title="更多导出选项 · 章节时间表和完整工程包"></button>
  </div>
 </header>
 <div id="exportMenu" popover>
  <button id="chapters" aria-haspopup="dialog">章节时间表<span>TXT</span></button>
  <button id="exportCurrent">仅导出本首<span>MP4</span></button>
+ <button id="pack" title="包含所有曲目、完整音频和关联资料缓存">完整工程包<span>ZIP</span></button>
 </div>
 <main>
  <aside>
@@ -116,6 +117,12 @@
  </section>
 </main>
 <div id="notice" role="status" hidden></div>
+<dialog id="transferDialog" aria-labelledby="transferTitle">
+ <h2 id="transferTitle"></h2>
+ <p id="transferInfo"></p>
+ <progress max="100" aria-labelledby="transferTitle"></progress>
+ <div class="row"><button id="showPackage" class="cta" hidden>打开所在文件夹</button><div class="space"></div><button id="stopTransfer">取消</button></div>
+</dialog>
 <dialog id="chapterDialog" aria-labelledby="chapterHeading">
  <div class="row"><h2 id="chapterHeading">章节时间表</h2><span id="chapterSummary" class="weak"></span><div class="space"></div><button id="closeChapters" aria-label="关闭章节时间表">×</button></div>
  <p id="chapterHint">可直接编辑。关闭后修改不会保存，下次打开时按当前歌单重新生成。</p>

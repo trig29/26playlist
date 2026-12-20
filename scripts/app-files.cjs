@@ -22,7 +22,7 @@ function appDirectory(root,platform){
 }
 function entries(pkg){
  const fonts=Object.keys(pkg.devDependencies||{}).filter(name=>name.startsWith('@fontsource-variable/'))
- return ['src','Resources','package.json',...(fonts.length?['node_modules']:[])]
+ return ['src','Resources','package.json',...(fonts.length||Object.keys(pkg.dependencies||{}).length?['node_modules']:[])]
 }
 function copy(root,target,pkg){
  for(const entry of entries(pkg)){
@@ -30,7 +30,14 @@ function copy(root,target,pkg){
    fs.cpSync(path.join(root,entry),path.join(target,entry),{recursive:true})
    continue
   }
-  // Ship only the locally referenced font faces and their licences.
+  // Include the ZIP libraries and their runtime dependencies, never Electron's build tools.
+  const pending=new Set(Object.keys(pkg.dependencies||{}))
+  for(const name of pending){
+   const dir=path.join(entry,name)
+   fs.cpSync(path.join(root,dir),path.join(target,dir),{recursive:true})
+   const info=JSON.parse(fs.readFileSync(path.join(root,dir,'package.json'),'utf8'))
+   for(const dependency of Object.keys(info.dependencies||{}))pending.add(dependency)
+  }
   for(const name of Object.keys(pkg.devDependencies).filter(name=>name.startsWith('@fontsource-variable/'))){
    for(const item of ['files','index.css','LICENSE']){
     const file=path.join(entry,name,item)

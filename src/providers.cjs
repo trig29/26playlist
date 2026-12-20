@@ -149,9 +149,8 @@ function client(request=fetch,disk,network=createNetwork(),cache=new Map()){
  function cancel(){controller?.abort();controller=null;lr.cancel()}
  async function search(input){
   cancel()
-  const q={title:text(input?.title),artist:text(input?.artist),album:text(input?.album),seconds:input?.seconds}
+  const q=require('./match-cache.cjs').query(input,true)
   if(!q.title)throw Error('请填写歌名。')
-  q.keyword=[q.title,q.artist].filter(Boolean).join(' ')
   const selected=input.provider||'all'
   if(selected!=='all'&&!Object.hasOwn(providers,selected))throw Error('无效的歌词来源')
   const key=JSON.stringify([selected,q])

@@ -72,7 +72,7 @@ function client(request=fetch,disk,network=createNetwork(),albums=new Map()){
  }
  async function search(input){
   cancel()
-  const q={title:text(input?.title),artist:text(input?.artist),album:text(input?.album),seconds:Number(input?.seconds)||0}
+  const q=require('./match-cache.cjs').query(input)
   if(!q.title)throw Error('请填写歌名')
   const task=controller=new AbortController()
   const key=['catalog',q],hit=!input.force&&disk?.get(key)

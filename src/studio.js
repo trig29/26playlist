@@ -97,7 +97,8 @@ function queue(){
   }
  }
  $('summary').textContent=items.length+' 首 · '+durationClock(sum)
- $('export').disabled=$('exportMore').disabled=!items.length
+ $('export').disabled=$('chapters').disabled=!items.length
+ $('exportMore').disabled=!project.tracks.length
  $('sortTxt').disabled=project.tracks.length<2
  listElement.replaceChildren()
  project.tracks.forEach((s,i)=>{
@@ -846,13 +847,56 @@ on('returnBody',()=>{previous=null;position=0;return play()})
 on('previewPart',()=>{setLoop(false);position=current().duration-3;return play()})
 on('new',async()=>{if(await canReplace())await replace(empty())})
 on('example',async()=>{if(await canReplace())await replace({...empty(),introName:'小满',tracks:await api('demos')})})
-on('open',async()=>{if(await canReplace())await replace(await api('open'),true)})
+const transferDialog=$('transferDialog'),transferBar=transferDialog.querySelector('progress')
+window.studio.transfer((label,n)=>{
+ if(!transferDialog.open){
+  pause()
+  transferBar.hidden=false
+  $('showPackage').hidden=true
+  $('stopTransfer').disabled=false;$('stopTransfer').textContent='取消'
+  transferDialog.showModal()
+ }
+ $('transferTitle').textContent=label+' · '+n+'%'
+ $('transferInfo').textContent=label.includes('解压')?'将创建独立的工程文件夹，保留原 ZIP。':'包含全部曲目、完整音频、歌词、封面和相关资料缓存。'
+ transferBar.value=n
+})
+on('stopTransfer',async()=>{
+ if(transferBar.hidden)return transferDialog.close()
+ $('stopTransfer').disabled=true
+ await api('stopTransfer')
+})
+transferDialog.oncancel=e=>{if(!transferBar.hidden){e.preventDefault();$('stopTransfer').click()}}
+on('showPackage',()=>api('revealPackage'))
+on('pack',async()=>{
+ $('exportMenu').hidePopover()
+ try{
+  const result=await api('pack',project)
+  if(!result)return transferDialog.close()
+  transferBar.hidden=true;$('showPackage').hidden=false
+  $('transferTitle').textContent='工程包已导出并通过校验'
+  $('transferInfo').textContent=result.audio+' 份音频 · '+result.cache+' 份缓存\n'+result.file+'\n\n在另一台电脑上点击「打开」选择此 ZIP 即可。'
+  $('stopTransfer').disabled=false;$('stopTransfer').textContent='关闭'
+ }catch(e){transferDialog.close();throw e}
+})
+async function openProject(file){
+ if(!await canReplace())return
+ let result
+ try{result=await api('open',file)}finally{transferDialog.close()}
+ if(!result)return
+ await replace(result.project,true)
+ if(result.file)notify('已解压，后续保存到 '+result.file+'。原 ZIP 保持不变。')
+}
+on('open',()=>openProject())
 on('save',()=>save());on('copy',()=>save(true))
 for(const id of ['add','first'])on(id,async()=>importFiles(await api('select','audio')))
 window.ondragover=e=>e.preventDefault()
 window.ondrop=async e=>{
  e.preventDefault();if(exporting||document.querySelector('dialog[open]'))return
  const dropped=Array.from(e.dataTransfer.files)
+ if(dropped.some(f=>/\.(zip|26playlist)$/i.test(f.name))){
+  if(dropped.length!==1)return notify('请单独拖入一份工程或 ZIP 工程包。')
+  return openProject(window.studio.file(dropped[0])).catch(report)
+ }
  const lists=dropped.filter(f=>/\.txt$/i.test(f.name))
  if(lists.length>1)return notify('请一次拖入一份 TXT 排序文件。')
  const files=dropped.filter(f=>f!==lists[0]).map(f=>window.studio.file(f)).filter(Boolean)
@@ -1161,6 +1205,19 @@ async function checkStudio(){
  $('chapterDialog').close()
  originalOrder[1].enabled=true
  console.log('Checked chapter text, editing, copy and TXT export')
+ async function checkPackage(){
+  dirty=false
+  const before=Timeline.chapters(project,included())
+  $('exportMore').click();$('pack').click()
+  await until(()=>transferDialog.open&&transferBar.hidden,'导出工程包失败',400)
+  assert(!$('showPackage').hidden&&$('transferTitle').textContent.includes('通过校验'),'工程包未完成校验')
+  await api('qaScreen','package')
+  transferDialog.close()
+  await openProject(await api('qaPackage'))
+  assert(clip&&project.tracks.every(s=>!s.missing&&/[/\\]audio[/\\]\d+\.wav$/.test(s.file)),'工程包未加载独立音频')
+  assert(Timeline.chapters(project,included())===before,'工程包时间轴不一致')
+  console.log('Checked portable ZIP export, reopening and playback')
+ }
  const pendingImport=importFiles(['demo:0','demo:1'])
  assert($('importProgress').open,'批量导入未显示进度')
  $('importProgress').close()
@@ -1463,6 +1520,7 @@ async function checkStudio(){
   reload.tracks=[reload.tracks[0],reload.tracks.at(-1)]
   await replace(reload,true)
   assert($('summary').textContent.includes('0:52.9'),'总时长未保留小数')
+  await checkPackage()
   await api('qaSave',project)
   await api('qaDone',!!(await exportVideo()))
   return
@@ -1631,7 +1689,7 @@ async function checkStudio(){
  ;[project.tracks[1],project.tracks[2]]=[project.tracks[2],project.tracks[1]]
  assert(active.pages.at(-1).end===15,'时间错误')
  console.log('Pages',active.pages.map(x=>[x.start,x.end,x.rows.length]))
- if(location.search.includes('quick')){await api('qaDone',true);return}
+ if(location.search.includes('quick')){await checkPackage();await api('qaDone',true);return}
  const out=await exportVideo()
  assert(!!out,'缺少输出');console.log('Verified',out)
  await api('qaDone',true)
@@ -1647,7 +1705,7 @@ async function boot(){
   if(qa)await Promise.all(loading)
   else await Promise.allSettled(loading)
   const draft=qa?null:await api('draft')
-  await replace(draft||{...empty(),introName:'小满',tracks:await api('demos')})
+  await replace(draft||{...empty(),introName:'小满',tracks:await api('demos')},!!draft)
   dirty=!!draft
   if(qa)await checkStudio()
  }catch(e){

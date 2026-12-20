@@ -2,6 +2,7 @@ const {app,BrowserWindow,ipcMain,dialog,Menu,shell,clipboard} = require('electro
 const path=require('node:path'),sync=require('node:fs')
 const media=require('./media.cjs')
 const files=require('./project-files.cjs')
+const portable=require('./portable.cjs')
 const mac=process.platform==='darwin'
 const Lyrics=require('./lyrics.js')
 const qa=!app.isPackaged&&process.argv.includes('--verify')
@@ -38,48 +39,41 @@ let win,job,lastMovie,projectFile
 const draft=()=>path.join(app.getPath('userData'),'draft.json')
 const projectFilter=[{name:'26playlist 工程',extensions:['26playlist']}]
 async function select(type){
-  const filters=type==='lyrics'?[{name:'同步歌词',extensions:['lrc']}]:type==='art'?[{name:'封面',extensions:['png','jpg','jpeg','webp']}]:type==='project'?projectFilter:[{name:'音频',extensions:media.audioExtensions}]
+  const filters=type==='lyrics'?[{name:'同步歌词',extensions:['lrc']}]:type==='art'?[{name:'封面',extensions:['png','jpg','jpeg','webp']}]:type==='project'?[{name:'26playlist 工程或工程包',extensions:['26playlist','zip']}]:[{name:'音频',extensions:media.audioExtensions}]
   return (await dialog.showOpenDialog(win,{filters,properties:type==='audio'?['openFile','multiSelections']:['openFile']})).filePaths
 }
 function store(p,data){
   const tmp=p+'.'+process.pid+'.part'
   sync.writeFileSync(tmp,JSON.stringify(data));sync.renameSync(tmp,p)
 }
-function validateTag(tag){
-  if(typeof tag?.text!=='string'||!tag.text.trim()||tag.text.length>24||typeof tag.color!=='string'||!/^#[a-f0-9]{6}$/i.test(tag.color))throw Error('工程标签格式无效')
-}
-function readProject(file){
-  const p=JSON.parse(sync.readFileSync(file,'utf8'))
-  if(p.version!==1||!Array.isArray(p.tracks))throw Error('无法识别此版本的工程')
-  if(typeof p.title!=='string'||typeof p.author!=='string'||new Set(p.tracks.map(s=>s.id)).size!==p.tracks.length)throw Error('工程数据不完整')
-  if(p.introName!==undefined&&(typeof p.introName!=='string'||p.introName.length>45))throw Error('片头用户名无效')
-  for(const field of ['intro','outro'])if(p[field]!==undefined&&typeof p[field]!=='boolean')throw Error('片头片尾设置无效')
-  if(p.customTags!==undefined){
-    if(!Array.isArray(p.customTags))throw Error('工程标签列表无效')
-    p.customTags.forEach(validateTag)
-  }
-  for(const s of p.tracks){
-    for(const field of ['titleTag','albumTag'])if(s[field]!=null)validateTag(s[field])
-    if(typeof s.file!=='string'||!Number.isFinite(s.seconds)||s.seconds<15)throw Error('工程内音频信息无效')
-    const local=/^demo:[0-3]$/.test(s.file)?s.file:files.locate(file,s)
-    if(local)s.file=local
-    else if(!path.win32.isAbsolute(s.file)||!media.audioExtensions.includes(path.win32.extname(s.file).slice(1).toLowerCase()))throw Error('工程内音频路径无效')
-    delete s.relative
-    s.missing=!local||!sync.existsSync(media.resolve(local))
-    for(const key of ['id','title','album','genre','artist','note','date','art'])if(typeof s[key]!=='string')throw Error('工程内曲目信息无效')
-    if(s.art&&!/^data:image\/(jpeg|svg\+xml);base64,/.test(s.art))throw Error('内嵌封面格式错误')
-    if(s.note.length>10000)throw Error('乐评内容异常')
-    if(s.lyrics!=null)Lyrics.validate(s.lyrics)
-    const review=s.lyricReview
-    if(review!=null&&(typeof review.checked!=='boolean'||typeof review.state!=='string'||
-       !Array.isArray(review.failed)||!review.failed.every(label=>typeof label==='string')))delete s.lyricReview
-    const match=s.matchReview
-    if(match!=null&&(typeof match.key!=='string'||typeof match.checked!=='boolean'||
-       !Array.isArray(match.tried)||!match.tried.every(k=>['date','genre','art','lyrics'].includes(k))||
-       (match.sources!=null&&(!Array.isArray(match.sources)||!match.sources.every(k=>typeof k==='string')))))delete s.matchReview
-    media.validate(s)
-  }
+const {readProject}=files
+let transfer,lastPackage
+function attach(p,file){
+  catalog.cancel();online.cancel();albums.clear();lyricResults.clear()
+  candidates=[];searchVersion++
+  matchCache.useFolder(p&&portable.cacheFolder(p))
+  projectFile=file
   return p
+}
+async function runTransfer(action){
+  if(transfer||job)throw Error('请等待当前任务完成')
+  transfer=new AbortController()
+  const progress=(label,n)=>win.webContents.send('transfer',label,n)
+  try{
+    progress('正在检查工程',0)
+    return await action({signal:transfer.signal,progress})
+  }catch(e){
+    if(transfer.signal.aborted)return null
+    if(e.code==='ENOSPC')throw Error('磁盘空间不足，请清理空间后重试。')
+    throw e
+  }finally{transfer=null}
+}
+async function extractPackage(file,options){
+  try{return await portable.unpack(file,path.dirname(file),options)}
+  catch(e){
+    if(!['EROFS','EACCES','EPERM','ENAMETOOLONG'].includes(e.code))throw e
+    return portable.unpack(file,qa?app.getPath('userData'):app.getPath('documents'),options)
+  }
 }
 async function saveLyricFile(record,stem){
   const name=files.filename(LRCLIB.filename(stem,record.timed))
@@ -125,12 +119,28 @@ const api={
     return saveLyricFile({timed:true,source},stem)
   },
   readLyrics:media.readLyrics,demos:media.demos,inspect:media.inspect,cover:media.cover,waveform:media.waveform,clip:media.clip,select,
-  draft:()=>sync.existsSync(draft())?readProject(draft()):null,
+  draft:()=>sync.existsSync(draft())?attach(readProject(draft())):null,
   saveDraft:p=>{if(!qa)store(draft(),p)},
-  open:async()=>{
-    const [file]=await select('project');if(!file)return
-    const p=readProject(file);projectFile=file;return p
+  open:async file=>{
+    if(!file)file=(await select('project'))[0]
+    if(!file)return
+    if(!path.isAbsolute(file)||!/[.](zip|26playlist)$/i.test(file))throw Error('请选择工程或 ZIP 工程包')
+    if(!/[.]zip$/i.test(file))return {project:attach(readProject(file),file)}
+    const result=await runTransfer(options=>extractPackage(file,options))
+    if(result)attach(result.project,result.file)
+    return result
   },
+  pack:async p=>{
+    const dest=qa?path.join(app.getPath('userData'),'qa-portable.zip'):
+      (await dialog.showSaveDialog(win,{title:'导出完整工程包',defaultPath:files.filename(p.title)+' - 工程包.zip',filters:[{name:'ZIP 工程包',extensions:['zip']}]})).filePath
+    if(!dest)return
+    if(!/[.]zip$/i.test(dest))throw Error('请使用 .zip 扩展名保存。')
+    const result=await runTransfer(options=>portable.pack(p,dest,matchCache,options))
+    if(result)lastPackage=dest
+    return result
+  },
+  stopTransfer:()=>transfer?.abort(),
+  revealPackage:()=>{if(lastPackage)shell.showItemInFolder(lastPackage)},
   save:async(p,copy)=>{
     let file=copy?null:projectFile
     if(!file)file=(await dialog.showSaveDialog(win,{defaultPath:files.filename(p.title)+'.26playlist',filters:projectFilter})).filePath
@@ -138,7 +148,7 @@ const api={
     for(const s of p.tracks)s.relative=files.relative(file,s.file)
     store(file,p);projectFile=file;return file
   },
-  detach:()=>{projectFile=null},
+  detach:()=>{attach(null)},
   copyChapters:text=>clipboard.writeText(text),
   saveChapters:async(title,text)=>{
     const file=qa?path.join(app.getPath('userData'),'chapters.txt'):
@@ -160,6 +170,7 @@ const api={
   reveal:()=>{if(lastMovie)shell.showItemInFolder(lastMovie)}
 }
 if(qa){
+  api.qaPackage=()=>lastPackage
   let copiedChapters
   api.copyChapters=text=>{copiedChapters=text}
   api.qaChapters=()=>[copiedChapters,sync.readFileSync(path.join(app.getPath('userData'),'chapters.txt'),'utf8')]
@@ -189,7 +200,7 @@ app.whenReady().then(()=>{
   }
   win.once('ready-to-show',()=>{if(!qa)win.show()})
   win.on('close',e=>{
-    if(job){e.preventDefault();win.webContents.send('exporting');return}
+    if(job||transfer){e.preventDefault();win.webContents.send('exporting');return}
   })
   Menu.setApplicationMenu(Menu.buildFromTemplate([...(mac?[{role:'appMenu'}]:[]),{role:'editMenu'},{label:'视图',submenu:[{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{role:'togglefullscreen'}]},{role:'windowMenu'}]))
   win.loadFile(path.join(__dirname,'index.html'),{query:qa?{verify:'1',fractional:Number(fractional),showcase:Number(showcase),grain:Number(grainTest),...(process.argv.includes('--quick')?{quick:'1'}:{})}:{}})

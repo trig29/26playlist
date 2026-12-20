@@ -3,12 +3,17 @@ const fs=require('node:fs')
 const path=require('node:path')
 const {createHash}=require('node:crypto')
 
-// Local only: project files hold the accepted values and review progress,
-// never every candidate, unselected cover or third-party download URL.
+// Keep the query shapes (including property order) identical for searches and portable projects.
+function query(input,lyrics=false){
+ const text=s=>typeof s==='string'?s.trim().slice(0,240):''
+ const q={title:text(input?.title),artist:text(input?.artist),album:text(input?.album),seconds:lyrics?input?.seconds:Number(input?.seconds)||0}
+ if(lyrics)q.keyword=[q.title,q.artist].filter(Boolean).join(' ')
+ return q
+}
+const name=key=>createHash('sha256').update(JSON.stringify(key)).digest('hex')+'.json'
 function createCache(dir,maxBytes=256*1024*1024){
  const entries=new Map()
- let bytes=0
- const name=key=>createHash('sha256').update(JSON.stringify(key)).digest('hex')+'.json'
+ let bytes=0,fallback
  function trim(){
   if(bytes<=maxBytes)return
   for(const [file,entry] of [...entries].sort((a,b)=>a[1].time-b[1].time)){
@@ -26,13 +31,18 @@ function createCache(dir,maxBytes=256*1024*1024){
   }
   trim()
  }catch{} // A read-only cache must not prevent a search.
- function get(key){
+ // The imported cache is read-only. Never populate the global cache from a ZIP.
+ function source(key){
   const file=name(key),entry=entries.get(file)
-  if(!entry)return
+  if(entry){entry.time=Date.now();return path.join(dir,file)}
+  if(!fallback)return
+  const candidate=path.join(fallback,file)
+  if(fs.lstatSync(candidate,{throwIfNoEntry:false})?.isFile())return candidate
+ }
+ function get(key){
   try{
-   const data=JSON.parse(fs.readFileSync(path.join(dir,file),'utf8'))
-   entry.time=Date.now()
-   return data
+   const file=source(key)
+   if(file)return JSON.parse(fs.readFileSync(file,'utf8'))
   }catch{return undefined}
  }
  function set(key,value){
@@ -47,6 +57,6 @@ function createCache(dir,maxBytes=256*1024*1024){
    trim()
   }catch{try{fs.unlinkSync(tmp)}catch{}}
  }
- return {get,set}
+ return {get,set,source,useFolder:folder=>{fallback=folder}}
 }
-module.exports={createCache}
+module.exports={createCache,query,name}
