@@ -12,15 +12,19 @@ function update(root,sign=app=>execFileSync('/usr/bin/codesign',['--force','--si
  const pkg=json(path.join(root,'package.json'))
  if(!/^\d+\.\d+\.\d+$/.test(pkg.version)||pkg.name!=='26playlist')throw Error('项目名称或版本号异常')
  const files=appFiles.entries(pkg)
- const dir=path.join(root,'dist','mac-arm64-'+pkg.version)
+ const dir=appFiles.appDirectory(root,'mac-arm64')
  const app=path.join(dir,'26playlist.app'),contents=path.join(app,'Contents')
  const target=path.join(contents,'Resources','app')
  if(!fs.existsSync(target))throw Error('未找到当前应用，请检查路径：'+app)
  if(fs.realpathSync(target)!==target)throw Error('应用目录包含符号链接，已停止更新')
- const plist=key=>execFileSync('/usr/bin/plutil',['-extract',key,'raw','-o','-',path.join(contents,'Info.plist')],{encoding:'utf8'}).trim()
+ const info=path.join(contents,'Info.plist')
+ const plist=key=>execFileSync('/usr/bin/plutil',['-extract',key,'raw','-o','-',info],{encoding:'utf8'}).trim()
  const installed=json(path.join(target,'package.json'))
- if(plist('CFBundleIdentifier')!=='local.trig29.playlist26'||plist('CFBundleShortVersionString')!==pkg.version||
-    installed.name!==pkg.name||installed.version!==pkg.version)throw Error('目标应用标识或版本与项目不符')
+ if(plist('CFBundleIdentifier')!=='local.trig29.playlist26'||plist('CFBundleShortVersionString')!==installed.version||
+    installed.name!==pkg.name||!/^\d+\.\d+\.\d+$/.test(installed.version))throw Error('目标应用标识或版本与项目不符')
+ const upgrade=installed.version!==pkg.version
+ if(upgrade&&installed.version.localeCompare(pkg.version,'en',{numeric:true})>0)throw Error('已安装版本较新，已停止降级')
+ const signedFiles=upgrade?[...seals,'Info.plist']:seals
  if(installed.devDependencies?.electron!==pkg.devDependencies?.electron)throw Error('Electron 版本已变更，无法仅同步应用资源')
  if(!fs.existsSync(path.join(root,pkg.main)))throw Error('找不到应用入口 '+pkg.main)
  const work=path.join(dir,'.update-26playlist')
@@ -35,12 +39,15 @@ function update(root,sign=app=>execFileSync('/usr/bin/codesign',['--force','--si
  try{
   fs.mkdirSync(fresh);fs.mkdirSync(backup)
   appFiles.copy(root,fresh,pkg)
-  for(const f of seals)fs.cpSync(path.join(contents,f),path.join(backup,f),{recursive:true})
+  for(const f of signedFiles)fs.cpSync(path.join(contents,f),path.join(backup,f),{recursive:true})
   try{
    for(const f of files){
     fs.renameSync(path.join(target,f),path.join(backup,f))
     moved.push(f)
     fs.renameSync(path.join(fresh,f),path.join(target,f))
+   }
+   if(upgrade)for(const key of ['CFBundleVersion','CFBundleShortVersionString']){
+    execFileSync('/usr/bin/plutil',['-replace',key,'-string',pkg.version,info])
    }
    sign(app)
    check(app)
@@ -53,7 +60,7 @@ function update(root,sign=app=>execFileSync('/usr/bin/codesign',['--force','--si
      fs.renameSync(path.join(backup,f),dest)
     }
     // Ad hoc signing changes the main executable and resource seal.
-    for(const f of seals){
+    for(const f of signedFiles){
      const dest=path.join(contents,f)
      if(fs.existsSync(dest))fs.renameSync(dest,path.join(work,path.basename(f)))
      fs.renameSync(path.join(backup,f),dest)

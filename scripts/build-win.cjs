@@ -6,7 +6,8 @@ const {extract}=require('@electron-internal/extract-zip')
 const {NtExecutable,NtExecutableResource,Resource,Data}=require('resedit')
 const pkg=require('../package.json')
 const root=path.resolve(__dirname,'..'),dist=path.join(root,'dist')
-const output=path.join(dist,'win-x64-'+pkg.version)
+const appFiles=require('./app-files.cjs')
+const output=appFiles.appDirectory(root,'win-x64')
 const archive=path.join(dist,'26playlist-'+pkg.version+'-win-x64.zip')
 const version=pkg.devDependencies.electron
 const hash=file=>createHash('sha256').update(fs.readFileSync(file)).digest('hex')
@@ -53,7 +54,7 @@ async function build(){
   }
   if(process.platform==='win32')process.env.PATH=path.join(app,'tools')+path.delimiter+process.env.PATH
   brand(dir)
-  require('./app-files.cjs').copy(root,app,pkg)
+  appFiles.copy(root,app,pkg)
   if(process.platform==='win32')run('tar.exe',['-a','-cf','bundle.zip',pkg.name],{cwd:stage})
   else run('zip',['-qr','bundle.zip',pkg.name],{cwd:stage})
   fs.mkdirSync(output,{recursive:true})

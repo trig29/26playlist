@@ -166,7 +166,7 @@ npm ci --prefix scripts/windows-tools --ignore-scripts
 npm run build:win
 ```
 
-也可以在已安装 FFmpeg 的 Mac 上交叉打包。安装 Windows 专用工具时，在第一条命令末尾加上 `--force` 以允许跨平台获取二进制文件。[打包脚本](scripts/build-win.cjs) 校验 Electron 和媒体工具，写入应用图标及版本信息，然后生成 `dist/win-x64-1.1.0/26playlist/` 和 `dist/26playlist-1.1.0-win-x64.zip`。
+也可以在已安装 FFmpeg 的 Mac 上交叉打包。安装 Windows 专用工具时，在第一条命令末尾加上 `--force` 以允许跨平台获取二进制文件。[打包脚本](scripts/build-win.cjs) 校验 Electron 和媒体工具，写入应用图标及版本信息，首次构建输出到 `dist/win-x64/26playlist/`。后续构建复用已有应用目录，ZIP 按版本号保存在 `dist/`。
 
 </details>
 
@@ -183,7 +183,7 @@ npm run build
 
 输出位于 `dist/`。应用使用本地临时签名，未经 Apple Developer ID 签名和公证，其他 Mac 可能阻止启动。
 
-已有同版本的 `dist/mac-arm64-<版本号>/26playlist.app` 时，可运行 `npm run update-app` 原地同步代码和资源并重新签名。此命令保留已有的 Electron 和媒体工具，不生成新 ZIP。应用正在运行时，保存工程并退出重开即可看到更新。
+首次构建输出到 `dist/mac-arm64/26playlist.app`。已有应用时，打包和 `npm run update-app` 都复用原路径，包括目录名带旧版本号的情况。版本以应用内的信息为准。日常更新会同步代码、资源和版本号，重新签名，保留已有的 Electron 和媒体工具，不生成新 ZIP。应用正在运行时，保存工程并退出重开即可看到更新。
 
 </details>
 

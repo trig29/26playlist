@@ -14,13 +14,15 @@ const drawIcon=()=>{
  run('iconutil',['-c','icns',dir,'-o','.build/Playlist.icns'])
 }
 if(process.platform!=='darwin'||process.arch!=='arm64')throw Error('仅适用于 Apple Silicon macOS')
-const dir='dist/mac-arm64-'+pkg.version,dest=dir+'/26playlist.app',contents=dest+'/Contents',res=contents+'/Resources',root=res+'/app'
+const appFiles=require('./app-files.cjs')
+const dir=appFiles.appDirectory(process.cwd(),'mac-arm64')
+const dest=dir+'/26playlist.app',contents=dest+'/Contents',res=contents+'/Resources',root=res+'/app'
 fs.mkdirSync(dir,{recursive:true})
 drawIcon()
 run('ditto',['node_modules/electron/dist/Electron.app',dest])
 fs.rmSync(res+'/default_app.asar',{force:true})
 fs.mkdirSync(root+'/tools',{recursive:true})
-require('./app-files.cjs').copy(process.cwd(),root,pkg)
+appFiles.copy(process.cwd(),root,pkg)
 for(const f of ['LICENSE','LICENSES.chromium.html'])fs.copyFileSync('node_modules/electron/dist/'+f,res+'/'+f)
 for(const t of ['ffmpeg','ffprobe']){
  fs.copyFileSync(tool(t)+'/bin/'+t,root+'/tools/'+t)
