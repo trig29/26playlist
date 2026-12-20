@@ -164,7 +164,7 @@ const api={
     if(!dest)return false
     job=await new media.ExportJob(dest).init();return true
   },
-  start:s=>job.start(s),frame:bytes=>job.frame(bytes),end:()=>job.end(),
+  start:(s,mode)=>job.start(s,mode),retryVideo:mode=>job.retry(mode),frame:(bytes,n)=>job.frame(bytes,n),end:()=>job.end(),
   finish:async()=>{lastMovie=await job.finish();job=null;return lastMovie},
   cancel:async()=>{if(job){await job.clean();job=null}},
   reveal:()=>{if(lastMovie)shell.showItemInFolder(lastMovie)}

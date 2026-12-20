@@ -204,24 +204,50 @@ async function clip(s,match,{head=0,tail=0}={}){
   }
   return out
 }
+function videoArgs(mode){
+ if(mode==='direct')return ['-f','h264','-framerate','30','-i','pipe:0','-an','-c:v','copy',
+  '-bsf:v','setts=ts=N/(30*TB):duration=1/(30*TB)']
+ const encoders={
+  x264:['libx264','-threads','4','-preset','veryfast','-crf','16'],
+  nvenc:['h264_nvenc','-preset','p4','-rc','vbr','-cq','17','-b:v','10M','-maxrate','20M','-bufsize','20M'],
+  videotoolbox:['h264_videotoolbox','-allow_sw','0','-b:v','10M']
+ }
+ if(!Object.hasOwn(encoders,mode))throw Error('未知视频编码器')
+ return ['-f','image2pipe','-framerate','30','-c:v','mjpeg','-i','pipe:0','-an','-vf','scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
+  '-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-c:v',...encoders[mode]]
+}
 class ExportJob {
   constructor(out){this.out=out;this.dir=path.join(path.dirname(out),'.26playlist-'+randomUUID());this.count=0;this.total=0}
   async init(){await fs.mkdir(this.dir);return this}
   assert(){if(this.aborted)throw Error('导出已取消')}
-  async start(samples){
+  async start(samples,mode='x264'){
     this.assert()
     if(this.encoder||!(samples instanceof Int16Array)||!samples.length||samples.length%9600||samples.length>(60+Timeline.intro+Timeline.outro)*96000)throw Error('无效的音频片段')
     await fs.appendFile(path.join(this.dir,'sound.raw'),Buffer.from(samples.buffer,samples.byteOffset,samples.byteLength))
     this.assert()
-    this.expected=samples.length/3200;this.frames=0
-    this.encoder=launch('ffmpeg',['-f','image2pipe','-framerate','30','-c:v','mjpeg','-i','pipe:0','-an','-vf','scale=out_color_matrix=bt709:out_range=tv,format=yuv420p','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-c:v','libx264','-threads','4','-preset','veryfast','-crf','16','-video_track_timescale','30000',path.join(this.dir,this.count+'.mp4')],'pipe')
+    this.expected=samples.length/3200
+    this.beginVideo(mode)
   }
-  async frame(bytes){
+  beginVideo(mode){
     this.assert()
+    this.frames=0
+    this.encoder=launch('ffmpeg',['-y',...videoArgs(mode),'-video_track_timescale','30000',path.join(this.dir,this.count+'.mp4')],'pipe')
+  }
+  async retry(mode){
+    this.assert()
+    // Retry only the current clip. Its PCM is already in the soundtrack.
+    const previous=this.encoder
+    previous.child.kill('SIGKILL')
+    await previous.done.catch(()=>{})
+    this.beginVideo(mode)
+  }
+  async frame(bytes,count=1){
+    this.assert()
+    if(!Number.isSafeInteger(count)||count<1||this.frames+count>this.expected)throw Error('视频帧数异常')
     const {child,done}=this.encoder
     if(child.stdin.destroyed){await done;throw Error('编码管道已关闭')}
     if(!child.stdin.write(Buffer.from(bytes)))await Promise.race([once(child.stdin,'drain'),done])
-    this.frames++
+    this.frames+=count
   }
   async end(){
     this.assert()
@@ -236,7 +262,9 @@ class ExportJob {
     this.encoder=launch('ffmpeg',['-nostdin','-f','concat','-safe','1','-i',list,'-f','s16le','-ar','48000','-ac','2','-i',path.join(this.dir,'sound.raw'),'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-b:a','256k','-movflags','+faststart',file])
     await this.encoder.done;this.assert()
     const info=await probe(file),v=info.streams.find(x=>x.codec_name==='h264'),a=info.streams.find(x=>x.codec_name==='aac')
-    if(Number(v?.nb_frames)!==this.total||v?.width!==1920||v?.height!==1080||!a||Math.abs(+a.duration-this.total/30)>.06)throw Error('成片校验未通过，未替换原文件')
+    if(Number(v?.nb_frames)!==this.total||v?.width!==1920||v?.height!==1080||v.r_frame_rate!=='30/1'||
+      !(Math.abs(Number(v.duration)-this.total/30)<.001)||!(Math.abs(Number(a?.duration)-this.total/30)<=.06))
+      throw Error('成片帧率、时长或音轨校验未通过，未替换原文件')
     this.assert();await fs.rename(file,this.out);await this.clean()
     return this.out
   }

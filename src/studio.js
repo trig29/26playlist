@@ -977,6 +977,8 @@ on('saveChapters',()=>outputChapters(false))
 on('exportCurrent',()=>{$('exportMenu').hidePopover();$('single').click()})
 
 const bytes=async(c,type='image/png')=>(await new Promise((ok,fail)=>c.toBlob(blob=>blob?ok(blob):fail(Error('画面编码失败')),type,.96))).arrayBuffer()
+if(window.studio.mac)$('nativeEncoder').textContent='Apple VideoToolbox 优先'
+const speedClock=t=>clock(Math.max(0,Math.round(t)))
 let busy=false
 async function exportVideo(single=false){
  if(busy||exporting)return
@@ -999,34 +1001,67 @@ async function exportVideo(single=false){
  const dialog=$('modal'),progress=dialog.querySelector('progress'),total=parts.reduce((sum,x)=>sum+Timeline.frames(x.span.length),0)
  $('showFile').hidden=true;$('cancel').textContent='取消导出';$('cancel').disabled=false
  progress.value=0;progress.hidden=false;$('jobTitle').textContent='正在导出 · 1080p / 30 fps';dialog.showModal()
- const target=canvas(1920,1080);let frameCount=0,outgoing=null
+ const target=canvas(1920,1080),started=performance.now()
+ const routes=VideoExport.routes($('encoder').value,window.studio.mac)
+ const seconds=()=>(performance.now()-started)/1000
+ let frameCount=0,outgoing=null,mode,lastProgress=0
  const check=()=>{if(cancelled)throw Error('导出已取消')}
  try{
   for(const [i,s] of list.entries()){
    check();$('jobDesc').textContent=(i+1)+' / '+list.length+'  ·  '+s.title+'  ·  读取音频'
    const {source,track,span}=parts[i]
-   const pcm=await api('clip',source,p.match,span),image=await artwork(s)
+   const [pcm,image]=await Promise.all([api('clip',source,p.match,span),artwork(s)])
    const wall=span.head?await CoverWall.prepare(CoverWall.plan(all),check):null
    const n=all.indexOf(s)
    const screen=scene(track,p,image,pcmView(pcm),n<0?i:n,n<0?list.length:all.length,span)
-   check();await api('start',pcm)
-   for(let frame=0;frame<Timeline.frames(span.length);frame++){
-    check();screen.draw(target,(frame-span.head*30)/30,true,outgoing,true,wall)
-    await api('frame',await bytes(target,'image/jpeg'))
-    frameCount++
-    if(frame%10===0){
-     progress.value=frameCount/total
-     $('jobDesc').textContent=(i+1)+' / '+list.length+'  ·  '+s.title+'  ·  '+Math.floor(progress.value*100)+'%'
+   const count=Timeline.frames(span.length)
+   const render={
+    target,count,check,draw:frame=>screen.draw(target,(frame-span.head*30)/30,true,outgoing,true,wall),
+    snapshot:()=>bytes(target,'image/jpeg'),send:(data,n)=>api('frame',data,n),
+    progress:n=>{
+     if(n!==count&&performance.now()-lastProgress<200)return
+     lastProgress=performance.now()
+     const done=frameCount+n,fps=done/seconds()
+     progress.value=done/total
+     const eta=done>=30?'  ·  '+Math.round(fps)+' fps  ·  预计剩余 '+speedClock((total-done)/fps):''
+     $('jobDesc').textContent=(i+1)+' / '+list.length+'  ·  '+s.title+'\n'+Math.floor(progress.value*100)+'%'+eta
     }
    }
+   let retry=false
+   for(;;){
+    check()
+    if(!mode){
+     do{mode=routes.shift()}while(!await VideoExport.supported(mode))
+     check()
+     if(qa)console.log('Encoder',mode)
+    }
+    const direct=VideoExport.direct(mode),codec=direct?'direct':mode
+    $('jobTitle').textContent='正在导出 · 1080p / 30 fps · '+VideoExport.labels[mode]
+    if(retry)await api('retryVideo',codec)
+    else await api('start',pcm,codec)
+    try{
+     if(direct)await VideoExport.encode(mode,render)
+     else await VideoExport.snapshots(render)
+     check();await api('end')
+     break
+    }catch(e){
+     check()
+     if(!routes.length)throw e
+     console.warn('Encoder failed',mode,escError(e))
+     $('jobDesc').textContent=VideoExport.labels[mode]+' 不可用，正在切换编码器…'
+     progress.value=frameCount/total
+     mode=null;retry=true
+    }
+   }
+   frameCount+=count
    outgoing=screen.endpoint(outgoing)
-   await api('end')
    if(qa)console.log('clip',i,s.title,screen.pages.length,frameCount)
   }
   check();$('jobDesc').textContent='正在合并音轨并核对视频时长…'
   $('cancel').disabled=true
   const dest=await api('finish')
-  progress.value=1;$('jobTitle').textContent='导出完成';$('jobDesc').textContent=durationClock(total/30)+'  ·  '+list.length+' 首\n'+dest
+  if(qa)console.log('Export stats',mode,total,seconds(),total/seconds())
+  progress.value=1;$('jobTitle').textContent='导出完成 · '+VideoExport.labels[mode];$('jobDesc').textContent=durationClock(total/30)+'  ·  '+list.length+' 首  ·  用时 '+speedClock(seconds())+'\n'+dest
   $('showFile').hidden=false
   return dest
  }catch(e){

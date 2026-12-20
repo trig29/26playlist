@@ -209,6 +209,9 @@ dialog{width:450px;color:var(--white);background:#1c2427;border:1px solid #45505
 #exportMenu button{width:100%;justify-content:space-between;padding:10px 12px;background:transparent;border:none}
 #exportMenu button:hover{background:#30383c}
 #exportMenu span{font-size:11px;color:var(--accent)}
+#exportMenu label{margin:5px 8px 6px;padding-top:10px;border-top:1px solid var(--line)}
+#encoder{display:block;width:calc(100% - 12px);margin:0 6px 6px;background:#111619;color:var(--white);border:1px solid #455053;border-radius:7px;padding:7px;font:inherit;cursor:pointer}
+#encoder:focus-visible{outline:2px solid var(--accent)}
 #chapterDialog{width:min(740px,92vw)}
 #chapterHeading{font-size:18px}
 #closeChapters{font-size:19px;padding:0;width:30px;height:30px;background:transparent;border:0;color:var(--soft)}

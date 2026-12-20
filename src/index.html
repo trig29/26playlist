@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="../node_modules/@fontsource-variable/noto-sans-jp/index.css">
 <link rel="stylesheet" href="../node_modules/@fontsource-variable/noto-sans-kr/index.css">
 <link rel="stylesheet" href="style.css">
-<script defer src="timeline.js"></script><script defer src="lyrics.js"></script><script defer src="spectrum.js"></script><script defer src="layout.js"></script><script defer src="motion.js"></script><script defer src="player.js"></script><script defer src="wall.js"></script><script defer src="lyric-match.js"></script><script defer src="match-state.js"></script><script defer src="batch.js"></script><script defer src="catalog-ui.js"></script><script defer src="playlist-order.js"></script><script defer src="genres.js"></script><script defer src="studio.js"></script><script defer src="lookup.js"></script>
+<script defer src="timeline.js"></script><script defer src="lyrics.js"></script><script defer src="spectrum.js"></script><script defer src="layout.js"></script><script defer src="motion.js"></script><script defer src="player.js"></script><script defer src="wall.js"></script><script defer src="lyric-match.js"></script><script defer src="match-state.js"></script><script defer src="batch.js"></script><script defer src="catalog-ui.js"></script><script defer src="playlist-order.js"></script><script defer src="genres.js"></script><script defer src="encoder.js"></script><script defer src="studio.js"></script><script defer src="lookup.js"></script>
 </head>
 <body>
 <header>
@@ -24,6 +24,8 @@
  <button id="chapters" aria-haspopup="dialog">章节时间表<span>TXT</span></button>
  <button id="exportCurrent">仅导出本首<span>MP4</span></button>
  <button id="pack" title="包含所有曲目、完整音频和关联资料缓存">完整工程包<span>ZIP</span></button>
+ <label for="encoder">视频编码</label>
+ <select id="encoder"><option value="auto">自动加速</option><option value="native" id="nativeEncoder">NVIDIA NVENC 优先</option><option value="software">软件直编</option><option value="x264">兼容模式 · CPU x264</option></select>
 </div>
 <main>
  <aside>

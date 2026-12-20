@@ -131,3 +131,28 @@ test('多图音频优先正面封面，不选第一张背面',async()=>{
  const s=await media.inspect(file)
  assert.equal(s.art===await media.cover(b),true)
 })
+
+test('直编 H.264 以 30 fps 封装，重试只重写当前画面，音频不重复',async t=>{
+ const out=path.join(dir,'直编重试.mp4')
+ const job=await new media.ExportJob(out).init()
+ t.after(()=>job.clean())
+ const data=ff('-f','lavfi','-i','color=c=blue:s=1920x1080:r=25','-frames:v','30','-c:v','libx264','-preset','ultrafast','-bf','0','-f','h264','pipe:1')
+ const samples=new Int16Array(96000)
+ for(let i=0;i<2;i++){
+  await job.start(samples,'direct')
+  if(i===1){
+   await job.frame(data,30)
+   await job.retry('direct')
+  }
+  await assert.rejects(job.frame(data,31),/帧数/)
+  await job.frame(data,30)
+  await job.end()
+ }
+ assert.equal((await fs.stat(path.join(job.dir,'sound.raw'))).size,samples.byteLength*2)
+ await job.finish()
+ const {streams}=await media.probe(out)
+ const video=streams.find(x=>x.codec_type==='video')
+ assert.equal(video.r_frame_rate,'30/1')
+ assert.equal(+video.duration,2)
+ assert.equal(+video.nb_frames,60)
+})
